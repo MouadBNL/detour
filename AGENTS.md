@@ -30,6 +30,19 @@ Conventions are enforced by tools (`vite.config.ts`, `knip.config.ts`, `tools/ox
 - **Internal packages.** Export TypeScript source directly; use explicit `.ts`/`.tsx` extensions on
   relative imports. Do not hand-edit generated files (`routeTree.gen.ts`, `.wxt/`, `migrations/`).
 
+## Communication
+
+- **Anchor state every turn.** For multi-step work, open with a one-line status (`Done → Now → Next`)
+  so it is easy to re-enter without scrolling back.
+- **Lead with the result or decision.** Put the outcome, what now works, or the question first; skip
+  preamble, recaps, and closing filler.
+- **Make approvals concrete.** Before asking for a nod, summarize what changes and any trade-off or
+  irreversible step in 1–3 bullets instead of asking "looks good?" after a long block.
+- **One branch at a time.** Cap visible lists/options to 5 items; park tangents as a separate
+  one-line question at the end.
+- **Break debug spirals.** After 3 failed attempts on the same issue, stop editing, name the
+  assumption that may be wrong, and ask one diagnostic question.
+
 ## Reference docs (read on demand)
 
 - `BRIEF.md` — product spec, UX rules, and architecture overview
@@ -37,3 +50,19 @@ Conventions are enforced by tools (`vite.config.ts`, `knip.config.ts`, `tools/ox
 - `docs/conventions.md` — full rule-to-tool mapping (start here if a guardrail is unclear)
 - `docs/architecture.md`, `docs/errors.md`, `docs/backend.md`, `docs/react.md`, `docs/testing.md` —
   step-by-step recipes for tables, modules, features, errors, UI primitives, and tests
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in GitHub Issues on `MouadBNL/detour` via `gh`. See
+`docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`,
+`wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (root `GLOSSARY.md` + existing `docs/adr/`). See `docs/agents/domain.md`.
