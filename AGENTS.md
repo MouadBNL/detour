@@ -37,3 +37,19 @@ Conventions are enforced by tools (`vite.config.ts`, `knip.config.ts`, `tools/ox
 - `docs/conventions.md` — full rule-to-tool mapping (start here if a guardrail is unclear)
 - `docs/architecture.md`, `docs/errors.md`, `docs/backend.md`, `docs/react.md`, `docs/testing.md` —
   step-by-step recipes for tables, modules, features, errors, UI primitives, and tests
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in GitHub Issues on `MouadBNL/detour` via `gh`. See
+`docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`,
+`wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (root `GLOSSARY.md` + existing `docs/adr/`). See `docs/agents/domain.md`.
