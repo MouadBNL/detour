@@ -83,7 +83,7 @@ apps/extension                             apps/api
   - Clean provider adapter interface starting with **OpenRouter** (one key, access to fast/cheap models; check OpenRouter PKCE OAuth during spike for 1-click connect). Direct OpenAI/Anthropic/Gemini adapters plug in cleanly post-v1.
   - API key lives in the extension's own IndexedDB, like all other extension data (not `storage.local`, which Firefox lets content scripts read; see ADR 0002). Only the background worker reads it and makes provider calls. Key never leaves the browser to Detour.
 - **Managed path (Full accounts + friends-first starter allowance):**
-  - **Full authentication from day 1** (real user accounts via tab-based browser pairing + OAuth/Better Auth on Hono + Drizzle, following the template's `docs/backend.md` auth recipe).
+  - **Full authentication from day 1** (WorkOS AuthKit for web sign-in; the extension pairs through a normal browser tab and receives a scoped `dtr_...` bearer token; see ADR 0003).
   - **One-time welcome grant** per verified account (e.g. ~$1 internal budget, **displayed to users as ~500 decisions/unblocks**—decoupling UX from token math).
   - Tracked in an append-only `credit_ledger` (micro-cents + idempotency key per decision) so monthly grants, top-ups, or subscriptions plug in later without schema rewrites.
   - **Abuse resistance by design:** `/decide` is _not_ a general LLM proxy. The server constructs the prompt from bounded structured fields (`reason <= 300 chars`), uses a fixed fast/cheap model, enforces small `max_tokens`, re-clamps output, and applies a daily ceiling (~50–100 decisions/day).
@@ -99,18 +99,18 @@ apps/extension                             apps/api
 
 ### Starting From `~/Projects/project-template`
 
-Start directly from the full `project-template` repository (`node tools/rename-scope/src/main.ts detour`) rather than cherry-picking. Its zero-product-bloat structure, strict `Result` + `*.adapter.ts` / `*.effect.ts` conventions, `packages/ui` design tokens, PGlite local dev DB, and fast cached `pnpm check` loop match Detour's long-term shape cleanly.
+Start directly from the full `project-template` repository (`node tools/rename-scope/src/main.ts detour`) rather than cherry-picking. Its zero-product-bloat structure, strict `Result` + `*.adapter.ts` / `*.effect.ts` conventions, `packages/ui` design tokens, and fast cached `pnpm check` loop match Detour's long-term shape cleanly.
 
 ```text
 apps/
   extension/          Chrome + Firefox MV3 extension (WXT target, React 19, Tailwind v4)
-  api/                Hono + oRPC + Drizzle (Postgres / PGlite): auth, /decide, credit_ledger
+  api/                Hono + oRPC on Cloudflare Workers (Wrangler): auth, /decide, credit_ledger
   web/                Marketing site, privacy policy, auth/pairing callback (TanStack Start prerendered)
 packages/
   decision/           Pure prompt builder, Zod schemas, policy clamp, fallback, 30+ eval fixtures
   contracts/          Shared Zod + oRPC API contracts
   result/             Result type utilities
-  db/                 Drizzle schema, migrations, PGlite/Postgres client
+  db/                 Drizzle schema, SQLite migrations, Cloudflare D1 client
   ui/                 Shared Tailwind v4 design tokens + Base UI primitives
 ```
 
@@ -154,11 +154,13 @@ packages/
 
 ---
 
-## 6. Pre-Build Spikes (Validate Before Writing Product Code)
+## 6. Pre-Build Spikes (Done)
 
-1. **WXT + Vite+ Monorepo Spike (~2 hrs):** Copy `project-template`, rename scope to `@detour/*`, add minimal `apps/extension` with WXT, verify `wxt dev`, `wxt build` (Chrome + Firefox), `vp check`, `vp test`, and `knip` against `vite@*: catalog:` and `typescript: ^7.0.2`.
-2. **Cross-Browser MV3 Spike (~2 hrs):** Verify DNR `regexSubstitution` redirect to `chrome-extension://` and `moz-extension://` gate page, `storage.local.setAccessLevel("TRUSTED_CONTEXTS")`, and `scripting.executeScript` (for expiry handling if chosen) in both Chrome and Firefox.
-3. **Auth Pairing & OpenRouter PKCE Spike (~1 hr):** Validate the tab-based pairing flow with full accounts (Better Auth + Hono/Drizzle) on Chrome and Firefox, and check whether OpenRouter's PKCE flow works cleanly for 1-click BYOK setup.
+All three spikes are complete; their findings and the resulting decisions live in ADRs 0001–0003. Where a spike changed the original plan (IndexedDB instead of `storage.local`, Workers + D1 + WorkOS instead of Postgres + Better Auth), the ADR wins.
+
+1. **WXT + Vite+ Monorepo Spike (~2 hrs, ADR 0001):** Copy `project-template`, rename scope to `@detour/*`, add minimal `apps/extension` with WXT, verify `wxt dev`, `wxt build` (Chrome + Firefox), `vp check`, `vp test`, and `knip` against `vite@*: catalog:` and `typescript: ^7.0.2`.
+2. **Cross-Browser MV3 Spike (~2 hrs, ADR 0002):** Verify DNR `regexSubstitution` redirect to `chrome-extension://` and `moz-extension://` gate page, `storage.local.setAccessLevel("TRUSTED_CONTEXTS")`, and `scripting.executeScript` (for expiry handling if chosen) in both Chrome and Firefox.
+3. **Auth Pairing & OpenRouter PKCE Spike (~1 hr, ADR 0003):** Validate the tab-based pairing flow with full accounts (Better Auth + Hono/Drizzle) on Chrome and Firefox, and check whether OpenRouter's PKCE flow works cleanly for 1-click BYOK setup.
 
 ---
 
