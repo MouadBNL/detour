@@ -43,7 +43,8 @@ export type ExtensionMessage =
   | { readonly type: "reconcile_now"; readonly expiredAction?: ExpiredTabAction }
   | { readonly type: "get_expiry_context" }
   | { readonly type: "submit_followup"; readonly verdict: FollowupVerdict }
-  | { readonly type: "list_history" };
+  | { readonly type: "list_history" }
+  | { readonly type: "clear_history" };
 
 export type ExtensionResponse =
   | { readonly ok: true; readonly type: "status"; readonly status: ExtensionStatus }
@@ -66,6 +67,7 @@ export type ExtensionResponse =
       readonly verdict: FollowupVerdict;
     }
   | { readonly ok: true; readonly type: "history"; readonly days: readonly HistoryDay[] }
+  | { readonly ok: true; readonly type: "history_cleared" }
   | { readonly ok: false; readonly errorType: string; readonly message: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -128,6 +130,8 @@ export function parseExtensionMessage(raw: unknown): ExtensionMessage | null {
     }
     case "list_history":
       return { type: "list_history" };
+    case "clear_history":
+      return { type: "clear_history" };
     default:
       return null;
   }

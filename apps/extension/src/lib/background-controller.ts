@@ -15,6 +15,7 @@ import {
   takeExtraTime,
 } from "./guard-mutations.ts";
 import { extractWebHostname } from "./guard-state.ts";
+import { clearHistory } from "./clear-history.ts";
 import { buildHistory } from "./history.ts";
 import {
   parseExtensionMessage,
@@ -74,7 +75,8 @@ type PrivilegedMessage = Exclude<
       | "reconcile_now"
       | "get_expiry_context"
       | "submit_followup"
-      | "list_history";
+      | "list_history"
+      | "clear_history";
   }
 >;
 
@@ -166,6 +168,7 @@ function dispatchWithDatabase(
   if (message.type === "get_expiry_context") return resolveExpiryContext(db, sender, clock);
   if (message.type === "submit_followup") return submitFollowup(ctx, message.verdict, sender);
   if (message.type === "list_history") return listHistory(db);
+  if (message.type === "clear_history") return clearHistory(ctx);
   return dispatchMutation(ctx, message);
 }
 

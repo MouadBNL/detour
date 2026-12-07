@@ -216,3 +216,18 @@ export async function commitChange(
     return err({ type: "storage_failed", operation: "commit", cause });
   }
 }
+
+/** Deletes the events with the given ids in one read-write transaction. */
+export async function deleteEvents(
+  db: DetourDb,
+  ids: readonly string[],
+): Promise<Result<undefined, DbError>> {
+  try {
+    const tx = db.transaction("events", "readwrite");
+    const events = tx.objectStore("events");
+    await Promise.all([...ids.map((id) => events.delete(id)), tx.done]);
+    return ok(undefined);
+  } catch (cause) {
+    return err({ type: "storage_failed", operation: "delete", cause });
+  }
+}
