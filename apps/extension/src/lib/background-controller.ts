@@ -1,21 +1,20 @@
-import type { Result } from "@detour/result";
+import { ok, type Result } from "@detour/result";
 import type { Browser } from "wxt/browser";
+import { collectAccessWindows, endedWindowContext } from "./access-windows.ts";
 import { formatError } from "./background-errors.ts";
 import { enqueueBackground } from "./background-queue.ts";
+import type { Clock } from "./clock.ts";
+import { createDatabaseConnection, readGuardRecords, type DetourDb } from "./db.adapter.ts";
 import { buildBlockedRedirectUrl } from "./dnr-projection.ts";
 import { getBlockedPageUrl } from "./dnr.adapter.ts";
 import {
   addGuardedSite,
-  consumeWrapupGrant,
   grantDomainAccess,
   removeGuardedSite,
   setPausedState,
+  takeExtraTime,
 } from "./guard-mutations.ts";
-import {
-  extractWebHostname,
-  hostnameMatchesDomain,
-  type ExpiredGrantContext,
-} from "./guard-state.ts";
+import { extractWebHostname } from "./guard-state.ts";
 import {
   parseExtensionMessage,
   type ExtensionMessage,
@@ -26,10 +25,11 @@ import {
   readExtensionStatus,
   reconcile,
   type ReconcileError,
+  type ReconcileOptions,
   type ReconcileResult,
+  type StepContext,
 } from "./reconcile.ts";
 import { getExtensionId, getExtensionOriginPrefix } from "./runtime.adapter.ts";
-import { readGuardState } from "./storage.adapter.ts";
 import { redirectTab } from "./tabs-scripting.adapter.ts";
 
 type Sender = Browser.runtime.MessageSender;
@@ -65,19 +65,57 @@ function statusReply(result: Result<ReconcileResult, ReconcileError>): Extension
     : formatError(result.error);
 }
 
-async function resolveExpiryContext(sender: Sender): Promise<ExtensionResponse> {
-  const stored = await enqueueBackground(readGuardState);
-  if (!stored.ok) return formatError(stored.error);
+type PrivilegedMessage = Exclude<
+  ExtensionMessage,
+  { readonly type: "get_status" | "reconcile_now" | "get_expiry_context" | "submit_followup" }
+>;
 
-  const senderHost = extractWebHostname(sender.tab?.url);
-  const context: ExpiredGrantContext | null = senderHost
-    ? (stored.value.lastExpired.find((item) => hostnameMatchesDomain(senderHost, item.domain)) ??
-      null)
-    : (stored.value.lastExpired[0] ?? null);
+async function dispatchMutation(
+  ctx: StepContext,
+  message: PrivilegedMessage,
+): Promise<ExtensionResponse> {
+  let reply: ExtensionResponse;
+  switch (message.type) {
+    case "set_paused":
+      reply = statusReply(await setPausedState(ctx, message.paused));
+      break;
+    case "add_site":
+      reply = statusReply(await addGuardedSite(ctx, message.domain));
+      break;
+    case "remove_site":
+      reply = statusReply(await removeGuardedSite(ctx, message.domain));
+      break;
+    case "grant_access": {
+      const result = await grantDomainAccess(ctx, message);
+      reply = result.ok
+        ? {
+            ok: true,
+            type: "grant_installed",
+            domain: result.value.extra.domain,
+            expiresAtMs: result.value.extra.expiresAtMs,
+            sessionRuleCount: result.value.status.sessionRuleCount,
+          }
+        : formatError(result.error);
+      break;
+    }
+  }
+  return reply;
+}
+
+async function resolveExpiryContext(
+  db: DetourDb,
+  sender: Sender,
+  clock: Clock,
+): Promise<ExtensionResponse> {
+  const records = await readGuardRecords(db);
+  if (!records.ok) return formatError(records.error);
+  const windows = collectAccessWindows(records.value.events);
+  const context = endedWindowContext(windows, extractWebHostname(sender.tab?.url), clock.nowMs);
   return { ok: true, type: "expiry_context", context };
 }
 
 async function submitFollowup(
+  ctx: StepContext,
   verdict: FollowupVerdict,
   sender: Sender,
 ): Promise<ExtensionResponse> {
@@ -86,7 +124,7 @@ async function submitFollowup(
     return { ok: false, errorType: "invalid_sender", message: "Missing tab URL for follow-up." };
   }
   if (verdict === "wrapup_2m") {
-    const result = await consumeWrapupGrant(senderHost);
+    const result = await takeExtraTime(ctx, senderHost);
     return result.ok
       ? { ok: true, type: "followup_recorded", domain: result.value.extra.domain, verdict }
       : formatError(result.error);
@@ -102,66 +140,80 @@ async function submitFollowup(
   return { ok: true, type: "followup_recorded", domain: senderHost, verdict };
 }
 
-async function dispatchPrivileged(
-  message: Exclude<ExtensionMessage, { readonly type: "get_expiry_context" | "submit_followup" }>,
+/** Handles a message whose sender is authorized, once the database is open. */
+function dispatchWithDatabase(
+  db: DetourDb,
+  message: Exclude<ExtensionMessage, { readonly type: "get_status" | "reconcile_now" }>,
+  sender: Sender,
+  clock: Clock,
 ): Promise<ExtensionResponse> {
-  let reply: ExtensionResponse;
-  switch (message.type) {
-    case "get_status": {
-      const status = await readExtensionStatus();
-      reply = status.ok
-        ? { ok: true, type: "status", status: status.value }
-        : formatError(status.error);
-      break;
-    }
-    case "set_paused":
-      reply = statusReply(await setPausedState(message.paused));
-      break;
-    case "add_site":
-      reply = statusReply(await addGuardedSite(message.domain));
-      break;
-    case "remove_site":
-      reply = statusReply(await removeGuardedSite(message.domain));
-      break;
-    case "grant_access": {
-      const result = await grantDomainAccess({
-        domain: message.domain,
-        durationMinutes: message.durationMinutes,
-        reason: message.reason,
-      });
-      reply = result.ok
-        ? {
-            ok: true,
-            type: "grant_installed",
-            domain: result.value.extra.domain,
-            expiresAtMs: result.value.extra.expiresAtMs,
-            sessionRuleCount: result.value.status.sessionRuleCount,
-          }
-        : formatError(result.error);
-      break;
-    }
-    case "reconcile_now":
-      reply = statusReply(await reconcile({ expiredAction: message.expiredAction }));
-      break;
-  }
-  return reply;
+  const ctx: StepContext = { db, clock };
+  if (message.type === "get_expiry_context") return resolveExpiryContext(db, sender, clock);
+  if (message.type === "submit_followup") return submitFollowup(ctx, message.verdict, sender);
+  return dispatchMutation(ctx, message);
 }
 
-/** Handles typed runtime messages arriving at the MV3 background service worker / event page. */
-export async function handleBackgroundMessage(
-  rawMessage: unknown,
-  sender: Sender,
-): Promise<ExtensionResponse> {
-  const message = parseExtensionMessage(rawMessage);
-  if (!message) {
-    return { ok: false, errorType: "invalid_message", message: "Unsupported message payload." };
-  }
-  if (message.type === "get_expiry_context" || message.type === "submit_followup") {
-    if (!isTrustedOrTabSender(sender)) return UNAUTHORIZED;
-    return message.type === "get_expiry_context"
-      ? resolveExpiryContext(sender)
-      : submitFollowup(message.verdict, sender);
-  }
-  if (!isTrustedExtensionSender(sender)) return UNAUTHORIZED;
-  return dispatchPrivileged(message);
+function isAuthorized(message: ExtensionMessage, sender: Sender): boolean {
+  return message.type === "get_expiry_context" || message.type === "submit_followup"
+    ? isTrustedOrTabSender(sender)
+    : isTrustedExtensionSender(sender);
+}
+
+export type BackgroundController = {
+  /** Handles one typed runtime message arriving at the MV3 background. */
+  readonly handleMessage: (
+    rawMessage: unknown,
+    sender: Sender,
+    clock: Clock,
+  ) => Promise<ExtensionResponse>;
+  /** Rebuilds DNR rules, sweeps and the alarm from committed state; a no-op without a database. */
+  readonly reconcile: (
+    clock: Clock,
+    options?: ReconcileOptions,
+  ) => Promise<Result<ReconcileResult, ReconcileError>>;
+};
+
+/**
+ * The background's message handler and reconcile over the database `idbFactory` opens. Every
+ * operation runs serialized, one after the other, and takes the clock it runs at.
+ */
+export function createBackgroundController(idbFactory: IDBFactory): BackgroundController {
+  const connection = createDatabaseConnection(idbFactory);
+
+  const reconcileAt = (clock: Clock, options: ReconcileOptions = {}) =>
+    enqueueBackground(async (): Promise<Result<ReconcileResult, ReconcileError>> => {
+      const db = await connection.open();
+      if (db.ok) return reconcile({ db: db.value, clock, options });
+      // No database (Firefox permanent private browsing): nothing is guarded, no rules installed.
+      const status = await readExtensionStatus(null, clock);
+      return status.ok ? ok({ status: status.value, expiredDomains: [], sweptTabIds: [] }) : status;
+    });
+
+  const handleMessage = async (
+    rawMessage: unknown,
+    sender: Sender,
+    clock: Clock,
+  ): Promise<ExtensionResponse> => {
+    const message = parseExtensionMessage(rawMessage);
+    if (!message) {
+      return { ok: false, errorType: "invalid_message", message: "Unsupported message payload." };
+    }
+    if (!isAuthorized(message, sender)) return UNAUTHORIZED;
+    if (message.type === "reconcile_now") {
+      return statusReply(await reconcileAt(clock, { expiredAction: message.expiredAction }));
+    }
+    return enqueueBackground(async () => {
+      const db = await connection.open();
+      if (message.type === "get_status") {
+        const status = await readExtensionStatus(db.ok ? db.value : null, clock);
+        return status.ok
+          ? { ok: true, type: "status", status: status.value }
+          : formatError(status.error);
+      }
+      if (!db.ok) return formatError(db.error);
+      return dispatchWithDatabase(db.value, message, sender, clock);
+    });
+  };
+
+  return { handleMessage, reconcile: reconcileAt };
 }

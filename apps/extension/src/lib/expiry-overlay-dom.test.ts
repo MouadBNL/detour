@@ -2,7 +2,7 @@
 import { err, ok, type Result } from "@detour/result";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { mountExpiryOverlay } from "./expiry-overlay-dom.ts";
-import type { ExpiredGrantContext } from "./guard-state.ts";
+import type { EndedAccessWindow } from "./access-windows.ts";
 import type { ExtensionMessage, ExtensionResponse } from "./messages.ts";
 import type { RuntimeError } from "./runtime.adapter.ts";
 
@@ -10,12 +10,13 @@ type Reply = Result<ExtensionResponse, RuntimeError>;
 
 const REASON = "check the release notes";
 
-const context = (overrides: Partial<ExpiredGrantContext> = {}): ExpiredGrantContext => ({
+const context = (overrides: Partial<EndedAccessWindow> = {}): EndedAccessWindow => ({
   domain: "news.example",
   reason: REASON,
-  durationMinutes: 5,
-  expiredAtMs: 1_000,
-  wrapupUsed: false,
+  requestId: "request-1",
+  minutes: 5,
+  endedAtMs: 1_000,
+  extraTimeAvailable: true,
   ...overrides,
 });
 
@@ -170,7 +171,7 @@ describe("mountExpiryOverlay", () => {
 
   it("disables the wrap-up button upfront when it was already used", () => {
     const send = vi.fn<(message: ExtensionMessage) => Promise<Reply>>();
-    const { shadow, unmount } = mountExpiryOverlay(context({ wrapupUsed: true }), send);
+    const { shadow, unmount } = mountExpiryOverlay(context({ extraTimeAvailable: false }), send);
 
     const wrapup = button(shadow, /Wrap-up already used/);
     expect(wrapup.disabled).toBe(true);
@@ -183,7 +184,7 @@ describe("mountExpiryOverlay", () => {
     const pageKeys = vi.fn<(event: KeyboardEvent) => void>();
     document.addEventListener("keydown", pageKeys);
     const send = vi.fn<(message: ExtensionMessage) => Promise<Reply>>();
-    const { shadow, unmount } = mountExpiryOverlay(context({ wrapupUsed: true }), send);
+    const { shadow, unmount } = mountExpiryOverlay(context({ extraTimeAvailable: false }), send);
     const [first, second, third] = buttons(shadow);
     assert(first !== undefined && second !== undefined && third !== undefined);
 

@@ -1,6 +1,6 @@
 import type { Result } from "@detour/result";
 import overlayCss from "./expiry-overlay.css?inline";
-import type { ExpiredGrantContext } from "./guard-state.ts";
+import type { EndedAccessWindow } from "./access-windows.ts";
 import type { ExtensionMessage, ExtensionResponse, FollowupVerdict } from "./messages.ts";
 import type { RuntimeError } from "./runtime.adapter.ts";
 
@@ -46,7 +46,7 @@ function createButton(label: string, primary: boolean): HTMLButtonElement {
   return button;
 }
 
-function renderParts(context: ExpiredGrantContext | null): OverlayParts {
+function renderParts(context: EndedAccessWindow | null): OverlayParts {
   const host = document.createElement("div");
   host.id = OVERLAY_HOST_ID;
   // Closed: host-page scripts get `host.shadowRoot === null`, so they cannot read the stated
@@ -66,7 +66,7 @@ function renderParts(context: ExpiredGrantContext | null): OverlayParts {
   const title = createElement(
     "h2",
     "detour-title",
-    context !== null ? `${String(context.durationMinutes)} min elapsed` : "Time is up",
+    context !== null ? `${String(context.minutes)} min elapsed` : "Time is up",
   );
   const quote = createElement(
     "p",
@@ -82,7 +82,7 @@ function renderParts(context: ExpiredGrantContext | null): OverlayParts {
   const actions = createElement("div", "detour-actions");
   const verdictButtons = VERDICT_OPTIONS.map((option) => createButton(option.label, false));
   const wrapupButton = createButton(WRAPUP_LABEL, true);
-  if (context?.wrapupUsed === true) disableWrapup(wrapupButton, "Wrap-up already used");
+  if (context?.extraTimeAvailable === false) disableWrapup(wrapupButton, "Wrap-up already used");
   actions.append(...verdictButtons, wrapupButton);
 
   card.append(eyebrow, title, quote, errorBanner, actions);
@@ -148,7 +148,7 @@ function failureMessage(reply: Awaited<ReturnType<SendMessage>>): string {
  * host page's DOM or `window`.
  */
 export function mountExpiryOverlay(
-  context: ExpiredGrantContext | null,
+  context: EndedAccessWindow | null,
   sendMessage: SendMessage,
 ): { readonly host: HTMLElement; readonly shadow: ShadowRoot; readonly unmount: () => void } {
   unmountActive?.();

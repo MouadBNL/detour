@@ -1,10 +1,12 @@
+import type { EndedAccessWindow } from "./access-windows.ts";
 import { MAX_REASON_LENGTH } from "./form-schemas.ts";
-import type { ExpiredGrantContext, GuardState } from "./guard-state.ts";
+import type { GuardState } from "./guard-view.ts";
 
 /** Longest pass a `grant_access` message may request. */
 const MAX_GRANT_MINUTES = 240;
 
-export type StorageAccessStatus = "enforced" | "unsupported";
+/** Whether the background could open its IndexedDB (not in Firefox permanent private browsing). */
+export type DatabaseStatus = "available" | "unavailable";
 
 export type FollowupVerdict = "worth_it" | "drifted" | "not_worth_it" | "wrapup_2m";
 
@@ -18,9 +20,9 @@ export type GuardedSiteStatus = {
 };
 
 export type ExtensionStatus = {
+  readonly database: DatabaseStatus;
   readonly state: GuardState;
   readonly sites: readonly GuardedSiteStatus[];
-  readonly storageAccess: StorageAccessStatus;
   readonly dynamicRuleCount: number;
   readonly sessionRuleCount: number;
   readonly nextAlarmAtMs: number | null;
@@ -53,7 +55,7 @@ export type ExtensionResponse =
   | {
       readonly ok: true;
       readonly type: "expiry_context";
-      readonly context: ExpiredGrantContext | null;
+      readonly context: EndedAccessWindow | null;
     }
   | {
       readonly ok: true;

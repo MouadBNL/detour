@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { GuardState } from "../../lib/guard-state.ts";
+import type { GuardState } from "../../lib/guard-view.ts";
 import type { ExtensionMessage, ExtensionResponse, ExtensionStatus } from "../../lib/messages.ts";
 import type { PermissionsError } from "../../lib/permissions.adapter.ts";
 import { PopupApp } from "./popup-app.tsx";
@@ -27,8 +27,7 @@ function makeState(overrides: Partial<GuardState> = {}): GuardState {
   return {
     paused: false,
     sites: [],
-    grants: [],
-    lastExpired: [],
+    accessWindows: [],
     pendingSweepDomains: [],
     ...overrides,
   };
@@ -39,9 +38,9 @@ function statusReply(overrides: Partial<ExtensionStatus> = {}) {
     ok: true,
     type: "status",
     status: {
+      database: "available",
       state: makeState(),
       sites: [],
-      storageAccess: "enforced",
       dynamicRuleCount: 0,
       sessionRuleCount: 0,
       nextAlarmAtMs: null,
@@ -190,7 +189,7 @@ describe("PopupApp", () => {
       ok({
         ok: false,
         errorType: "storage_failed",
-        message: "Extension storage operation failed.",
+        message: "Extension database commit failed.",
       }),
     );
     mocks.requestPermission.mockResolvedValueOnce(ok(true));
@@ -201,8 +200,20 @@ describe("PopupApp", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "Could not add example.com. Extension storage operation failed.",
+      "Could not add example.com. Extension database commit failed.",
     );
     expect(input).toHaveProperty("value", "example.com");
+  });
+
+  it("explains that Detour doesn't work when its database is unavailable", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(statusReply({ database: "unavailable" }));
+
+    renderPopup();
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Detour doesn't work in permanent private browsing.",
+    );
+    expect(screen.queryByRole("button", { name: "Pause Detour" })).toBeNull();
+    expect(screen.queryByLabelText("Domain to guard")).toBeNull();
   });
 });

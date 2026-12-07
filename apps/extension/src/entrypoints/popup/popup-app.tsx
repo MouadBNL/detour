@@ -9,6 +9,7 @@ import { usePopupStatus } from "./use-popup-queries.ts";
 export function PopupApp() {
   const { data: status, error, isPending } = usePopupStatus();
   const paused = status?.state.paused ?? false;
+  const available = status?.database === "available";
 
   return (
     <main className="flex w-80 flex-col gap-3 bg-canvas p-4 text-fg">
@@ -18,25 +19,30 @@ export function PopupApp() {
           <h1 className="text-lg font-semibold">Detour</h1>
         </div>
         {status ? (
-          <span className="text-xs text-fg-subtle">
-            {status.dynamicRuleCount} rules · {status.storageAccess}
-          </span>
+          <span className="text-xs text-fg-subtle">{status.dynamicRuleCount} rules</span>
         ) : null}
       </header>
-      <p className="text-sm text-fg-muted">
-        {paused
-          ? "Interceptions are paused for now."
-          : "Active on your guarded sites. Take a breath before you detour."}
-      </p>
+      {status?.database === "unavailable" ? (
+        <p role="alert" className="rounded-lg border border-line bg-surface p-3 text-sm text-fg">
+          Detour doesn't work in permanent private browsing. The browser won't let it keep your
+          guarded sites, so nothing is guarded here.
+        </p>
+      ) : (
+        <p className="text-sm text-fg-muted">
+          {paused
+            ? "Interceptions are paused for now."
+            : "Active on your guarded sites. Take a breath before you detour."}
+        </p>
+      )}
       {isPending ? (
         <>
           <p className="sr-only">Loading Detour status…</p>
           <Skeleton className="h-8 w-full" />
         </>
       ) : null}
-      {status ? <PauseToggle paused={paused} /> : null}
-      <AddSiteForm />
-      {status ? <SiteList sites={status.sites} /> : null}
+      {available ? <PauseToggle paused={paused} /> : null}
+      {status?.database === "unavailable" ? null : <AddSiteForm />}
+      {available ? <SiteList sites={status.sites} /> : null}
       {error ? (
         <p role="alert" className="text-xs text-danger">
           Could not load Detour status. {describeExtensionApiError(error)}

@@ -4,8 +4,14 @@ import type { ReconcileError } from "./reconcile.ts";
 function describeError(error: ReconcileError): string {
   let message: string;
   switch (error.type) {
+    case "database_unavailable":
+      message = "Detour can't open its database, so it can't guard sites here.";
+      break;
     case "storage_failed":
-      message = "Extension storage operation failed.";
+      message = `Extension database ${error.operation} failed.`;
+      break;
+    case "invalid_row":
+      message = `Detour found an unreadable ${error.store} entry in its database.`;
       break;
     case "dnr_failed":
       message = `DNR ${error.operation} failed.`;

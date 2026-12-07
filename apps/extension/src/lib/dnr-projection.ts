@@ -1,5 +1,5 @@
 import type { Browser } from "wxt/browser";
-import type { GuardState } from "./guard-state.ts";
+import type { GuardState } from "./guard-view.ts";
 
 export const DYNAMIC_BLOCK_RULE_BASE_ID = 1000;
 export const SESSION_ALLOW_RULE_BASE_ID = 2000;
@@ -20,12 +20,12 @@ export function buildBlockedRedirectUrl(blockedPageUrl: string, targetUrl: strin
 }
 
 /**
- * Pure projection of stored `GuardState` into MV3 DNR `dynamic` block rules and higher-priority
+ * Pure projection of the derived `GuardState` into MV3 DNR `dynamic` block rules and higher-priority
  * `session` allow rules.
  *
  * - Dynamic redirect rules persist across browser restarts (fail closed) and use `requestDomains`
  *   plus `regexFilter`/`regexSubstitution` to preserve the target URL without `webNavigation`.
- * - Session allow rules override dynamic blocks (`priority: 10 > 1`) and auto-clear on restart.
+ * - Session allow rules (one per site with an open Access window) override dynamic blocks (`priority: 10 > 1`) and auto-clear on restart.
  * - When `state.paused` is true, no dynamic block rules are projected.
  */
 export function projectDnrRules(
@@ -51,15 +51,19 @@ export function projectDnrRules(
         },
       }));
 
-  const activeGrants = state.grants.filter((grant) => grant.expiresAtMs > nowMs);
-  const sessionRules: Browser.declarativeNetRequest.Rule[] = activeGrants.map((grant, index) => ({
+  const openSites = [
+    ...new Set(
+      state.accessWindows.filter((window) => window.endMs > nowMs).map((window) => window.domain),
+    ),
+  ];
+  const sessionRules: Browser.declarativeNetRequest.Rule[] = openSites.map((domain, index) => ({
     id: SESSION_ALLOW_RULE_BASE_ID + index,
     priority: SESSION_ALLOW_PRIORITY,
     action: {
       type: "allow",
     },
     condition: {
-      requestDomains: [grant.domain],
+      requestDomains: [domain],
       resourceTypes: ["main_frame"],
     },
   }));

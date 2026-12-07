@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { findMatchingGuardedSite, normalizeDomain, parseGuardState } from "./guard-state.ts";
+import { findMatchingGuardedSite, normalizeDomain } from "./guard-state.ts";
 
 describe("normalizeDomain", () => {
   it.each([
@@ -38,29 +38,5 @@ describe("findMatchingGuardedSite", () => {
   it("returns null for unguarded and look-alike hosts", () => {
     expect(findMatchingGuardedSite("notreddit.com", sites)).toBeNull();
     expect(findMatchingGuardedSite("other.org", sites)).toBeNull();
-  });
-});
-
-describe("parseGuardState", () => {
-  it("defaults new fields and dedupes pending sweep domains", () => {
-    const parsed = parseGuardState({
-      paused: false,
-      sites: [{ domain: "example.com" }],
-      grants: [
-        { domain: "example.com", reason: "r", grantedAtMs: 1, expiresAtMs: 2, wrapup: true },
-      ],
-      lastExpired: [{ domain: "example.com", reason: "r", durationMinutes: 5, expiredAtMs: 3 }],
-      pendingSweepDomains: ["Example.com", "example.com", 42, "not a domain"],
-    });
-    expect(parsed.grants).toEqual([
-      { domain: "example.com", reason: "r", grantedAtMs: 1, expiresAtMs: 2, wrapup: true },
-    ]);
-    expect(parsed.lastExpired[0]?.wrapupUsed).toBe(false);
-    expect(parsed.pendingSweepDomains).toEqual(["example.com"]);
-  });
-
-  it("returns defaults for legacy payloads without pending sweeps", () => {
-    expect(parseGuardState({ paused: true }).pendingSweepDomains).toEqual([]);
-    expect(parseGuardState(null).pendingSweepDomains).toEqual([]);
   });
 });
