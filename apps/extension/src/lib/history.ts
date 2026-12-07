@@ -29,6 +29,7 @@ export type RequestHistoryEntry = EntryBase & {
   readonly openedAtMs: number | null;
   /** Minutes of Extra time added to the window, or null when none was taken. */
   readonly extraTimeMinutes: number | null;
+  /** The window ended before its scheduled end because its site was removed. */
   readonly endedEarly: boolean;
   /** Exit hits on the window, oldest first. */
   readonly exitHits: readonly ExitHitFact[];
@@ -96,7 +97,7 @@ function foldWindowEvent(facts: Map<string, WindowFacts>, event: DetourEvent): v
       break;
     }
     case "access_window_ended":
-      factsFor(facts, event.requestId).endedEarly ||= event.early;
+      if (event.cause === "site_removed") factsFor(facts, event.requestId).endedEarly = true;
       break;
     case "exit_hit":
       factsFor(facts, event.requestId).exitHits.push({ atMs: event.atMs, via: event.via });

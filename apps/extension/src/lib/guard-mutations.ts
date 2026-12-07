@@ -7,7 +7,7 @@ import {
   type AccessWindow,
 } from "./access-windows.ts";
 import type { Clock } from "./clock.ts";
-import { newEvent, type DetourEvent } from "./events.ts";
+import { newEvent, type DetourEvent, type WindowEndCause } from "./events.ts";
 import { MAX_REASON_LENGTH } from "./form-schemas.ts";
 import { findMatchingGuardedSite, hostnameMatchesDomain, normalizeDomain } from "./guard-state.ts";
 import { isValidGrantDuration } from "./messages.ts";
@@ -27,11 +27,12 @@ type AccessResult = ReconcileResult & {
   readonly extra: { readonly domain: string; readonly expiresAtMs: number };
 };
 
-/** Ends every open window on `domain` before its scheduled end. */
+/** Ends every open window on `domain` before its scheduled end, for `cause`. */
 function endOpenWindowsEarly(
   windows: readonly AccessWindow[],
   domain: string,
   clock: Clock,
+  cause: Exclude<WindowEndCause, "scheduled">,
 ): readonly DetourEvent[] {
   return windows
     .filter((window) => window.domain === domain && isOpen(window, clock.nowMs))
@@ -41,7 +42,7 @@ function endOpenWindowsEarly(
         site: domain,
         requestId: window.requestId,
         endedAtMs: clock.nowMs,
-        early: true,
+        cause,
       }),
     );
 }
@@ -108,7 +109,12 @@ export async function removeGuardedSite(
       change: "site_removed",
       site: domain,
     });
-    const endings = endOpenWindowsEarly(collectAccessWindows(records.events), domain, ctx.clock);
+    const endings = endOpenWindowsEarly(
+      collectAccessWindows(records.events),
+      domain,
+      ctx.clock,
+      "site_removed",
+    );
     return ok({
       change: {
         settings: { guardedSites: sites.filter((site) => site.domain !== domain) },
@@ -159,7 +165,7 @@ export async function grantDomainAccess(
     const requestId = crypto.randomUUID();
     const scoped = { site: site.domain, requestId };
     const events = [
-      ...endOpenWindowsEarly(collectAccessWindows(records.events), site.domain, clock),
+      ...endOpenWindowsEarly(collectAccessWindows(records.events), site.domain, clock, "replaced"),
       newEvent(clock, {
         ...scoped,
         type: "request",

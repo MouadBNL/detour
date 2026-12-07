@@ -53,12 +53,19 @@ const extraTimeEvent = z.object({
   endMs: z.number(),
 });
 
+/**
+ * Why an Access window ended: at its scheduled end (with any Extra time), early because its site
+ * was removed, or early because a new Request on its site replaced it.
+ */
+const WINDOW_END_CAUSES = ["scheduled", "site_removed", "replaced"] as const;
+
+export type WindowEndCause = (typeof WINDOW_END_CAUSES)[number];
+
 const accessWindowEndedEvent = z.object({
   ...requestScoped,
   type: z.literal("access_window_ended"),
   endedAtMs: z.number(),
-  /** Ended before its scheduled end: its site was removed, or a new Request replaced it. */
-  early: z.boolean(),
+  cause: z.enum(WINDOW_END_CAUSES),
 });
 
 /** How the end-of-window sweep stopped the user: the dialog, or a redirect to the Gate. */

@@ -96,7 +96,7 @@ function endWindows(
       site: window.domain,
       requestId: window.requestId,
       endedAtMs: window.endMs,
-      early: false,
+      cause: "scheduled",
     }),
   );
   const endedDomains = [...new Set(ended.map((window) => window.domain))];

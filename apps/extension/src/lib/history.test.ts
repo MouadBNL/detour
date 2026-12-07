@@ -175,6 +175,20 @@ describe("list history", () => {
     ]);
   });
 
+  it("shows a window replaced by a new Request on its site as not ended early", async () => {
+    const background = createTestBackground();
+    const start = Date.UTC(2026, 2, 14, 9, 0);
+    await guard(background, "example.com", at(start - MINUTE));
+    await makeRequest(background, at(start), { minutes: 30, reason: "first look" });
+    await makeRequest(background, at(start + 5 * MINUTE), { minutes: 5, reason: "second look" });
+
+    const [day] = await listHistory(background);
+    expect(day?.entries.filter((entry) => entry.kind === "request")).toMatchObject([
+      { reason: "second look", endedEarly: false },
+      { reason: "first look", endedEarly: false },
+    ]);
+  });
+
   it("lists setting changes in time order among the Requests", async () => {
     const background = createTestBackground();
     const start = Date.UTC(2026, 2, 14, 9, 0);

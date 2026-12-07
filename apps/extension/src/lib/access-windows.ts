@@ -1,5 +1,8 @@
-import type { DetourEvent } from "./events.ts";
+import type { DetourEvent, WindowEndCause } from "./events.ts";
 import { hostnameMatchesDomain } from "./guard-state.ts";
+
+/** Why an Access window ended before its scheduled end. */
+type EarlyEnd = Exclude<WindowEndCause, "scheduled">;
 
 /** One Request's Access window, folded from its events. The Request ID identifies the window. */
 export type AccessWindow = {
@@ -11,7 +14,8 @@ export type AccessWindow = {
   /** Scheduled end, including any Extra time. */
   readonly endMs: number;
   readonly extraTimeTaken: boolean;
-  readonly endedEarly: boolean;
+  /** Why the window ended before its scheduled end, or null when it did not. */
+  readonly earlyEnd: EarlyEnd | null;
   /** Latest `endedAtMs` recorded for the window, or null when no end has been recorded yet. */
   readonly recordedEndMs: number | null;
 };
@@ -39,7 +43,7 @@ type Draft = {
   startMs: number | null;
   endMs: number;
   extraTimeTaken: boolean;
-  endedEarly: boolean;
+  earlyEnd: EarlyEnd | null;
   recordedEndMs: number | null;
 };
 
@@ -53,7 +57,7 @@ function draftFor(drafts: Map<string, Draft>, requestId: string, domain: string)
     startMs: null,
     endMs: 0,
     extraTimeTaken: false,
-    endedEarly: false,
+    earlyEnd: null,
     recordedEndMs: null,
   };
   drafts.set(requestId, created);
@@ -77,7 +81,7 @@ function foldEvent(drafts: Map<string, Draft>, event: DetourEvent): void {
       draft.endMs = Math.max(draft.endMs, event.endMs);
       break;
     case "access_window_ended":
-      draft.endedEarly ||= event.early;
+      if (event.cause !== "scheduled") draft.earlyEnd ??= event.cause;
       draft.recordedEndMs = Math.max(draft.recordedEndMs ?? 0, event.endedAtMs);
       break;
     case "exit_hit":
@@ -100,7 +104,7 @@ export function collectAccessWindows(events: readonly DetourEvent[]): readonly A
 
 /** True while the window allows its site: not ended early and its end (with Extra time) ahead. */
 export function isOpen(window: AccessWindow, nowMs: number): boolean {
-  return !window.endedEarly && window.endMs > nowMs;
+  return window.earlyEnd === null && window.endMs > nowMs;
 }
 
 /** Windows past their end whose end has not been recorded yet (including after Extra time). */
@@ -110,7 +114,7 @@ export function windowsToEnd(
 ): readonly AccessWindow[] {
   return windows.filter(
     (window) =>
-      !window.endedEarly &&
+      window.earlyEnd === null &&
       window.endMs <= nowMs &&
       (window.recordedEndMs === null || window.recordedEndMs < window.endMs),
   );
@@ -142,7 +146,7 @@ export function latestWindowFor(
 
 /** True when the one-time Extra time can still be added to `window` at `nowMs`. */
 export function canTakeExtraTime(window: AccessWindow, nowMs: number): boolean {
-  return !window.endedEarly && !window.extraTimeTaken && window.endMs <= nowMs;
+  return window.earlyEnd === null && !window.extraTimeTaken && window.endMs <= nowMs;
 }
 
 /**
@@ -157,7 +161,7 @@ export function endedWindowContext(
   const candidates =
     host === null ? windows : windows.filter((item) => hostnameMatchesDomain(host, item.domain));
   const window = candidates.at(-1);
-  if (window === undefined || window.endedEarly || window.endMs > nowMs) return null;
+  if (window === undefined || window.earlyEnd !== null || window.endMs > nowMs) return null;
   return {
     requestId: window.requestId,
     domain: window.domain,
