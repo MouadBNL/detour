@@ -170,11 +170,11 @@ async function submitFollowUp(
   return { ok: true, type: "follow_up_recorded", domain: recorded.value ?? senderHost, followUp };
 }
 
-/** The whole history, built from the event log, newest first. */
-async function listHistory(db: DetourDb): Promise<ExtensionResponse> {
+/** The whole history at `clock`'s time, built from the event log, newest first. */
+async function listHistory(db: DetourDb, clock: Clock): Promise<ExtensionResponse> {
   const records = await readGuardRecords(db);
   if (!records.ok) return formatError(records.error);
-  return { ok: true, type: "history", days: buildHistory(records.value.events) };
+  return { ok: true, type: "history", days: buildHistory(records.value.events, clock.nowMs) };
 }
 
 async function gateHitReply(ctx: StepContext, domain: string): Promise<ExtensionResponse> {
@@ -195,7 +195,7 @@ function dispatchWithDatabase(
   if (message.type === "get_expiry_context") return resolveExpiryContext(db, sender, clock);
   if (message.type === "take_extra_time") return addExtraTime(ctx, sender);
   if (message.type === "submit_follow_up") return submitFollowUp(ctx, message.followUp, sender);
-  if (message.type === "list_history") return listHistory(db);
+  if (message.type === "list_history") return listHistory(db, clock);
   if (message.type === "clear_history") return clearHistory(ctx);
   if (message.type === "record_gate_hit") return gateHitReply(ctx, message.domain);
   return dispatchMutation(ctx, message);

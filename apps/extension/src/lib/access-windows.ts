@@ -1,10 +1,17 @@
-import type { DetourEvent, WindowEndCause } from "./events.ts";
+import type { DetourEvent, ExitHitVia, WindowEndCause } from "./events.ts";
+import type { FollowUp } from "./follow-up.ts";
 import { hostnameMatchesDomain } from "./guard-state.ts";
 
 /** Why an Access window ended before its scheduled end. */
 type EarlyEnd = Exclude<WindowEndCause, "scheduled">;
 
-/** One Request's Access window, folded from its events. The Request ID identifies the window. */
+/** The end of the window (or its Extra time) found the user on the site. */
+export type ExitHit = { readonly atMs: number; readonly via: ExitHitVia };
+
+/**
+ * One Request's Access window and everything recorded about it, folded from its events. The
+ * Request ID identifies the window.
+ */
 export type AccessWindow = {
   readonly requestId: string;
   readonly domain: string;
@@ -13,11 +20,16 @@ export type AccessWindow = {
   readonly startMs: number;
   /** Scheduled end, including any Extra time. */
   readonly endMs: number;
-  readonly extraTimeTaken: boolean;
+  /** Minutes of Extra time added to the window, or null when none was taken. */
+  readonly extraTimeMinutes: number | null;
   /** Why the window ended before its scheduled end, or null when it did not. */
   readonly earlyEnd: EarlyEnd | null;
   /** Latest `endedAtMs` recorded for the window, or null when no end has been recorded yet. */
   readonly recordedEndMs: number | null;
+  /** Exit hits on the window, oldest first. */
+  readonly exitHits: readonly ExitHit[];
+  /** The user's Follow-up on the ended window, or null when they never answered. */
+  readonly followUp: FollowUp | null;
 };
 
 /** An Access window that is open now: its site is allowed until `endMs`. */
@@ -36,29 +48,36 @@ export type EndedAccessWindow = {
   readonly extraTimeAvailable: boolean;
 };
 
+/** A window being folded: its Request or opening may not have been seen yet. */
 type Draft = {
+  requestId: string;
+  domain: string;
   reason: string | null;
   minutes: number;
-  domain: string;
   startMs: number | null;
   endMs: number;
-  extraTimeTaken: boolean;
+  extraTimeMinutes: number | null;
   earlyEnd: EarlyEnd | null;
   recordedEndMs: number | null;
+  exitHits: ExitHit[];
+  followUp: FollowUp | null;
 };
 
 function draftFor(drafts: Map<string, Draft>, requestId: string, domain: string): Draft {
   const existing = drafts.get(requestId);
   if (existing) return existing;
   const created: Draft = {
+    requestId,
+    domain,
     reason: null,
     minutes: 0,
-    domain,
     startMs: null,
     endMs: 0,
-    extraTimeTaken: false,
+    extraTimeMinutes: null,
     earlyEnd: null,
     recordedEndMs: null,
+    exitHits: [],
+    followUp: null,
   };
   drafts.set(requestId, created);
   return created;
@@ -77,7 +96,7 @@ function foldEvent(drafts: Map<string, Draft>, event: DetourEvent): void {
       draft.endMs = Math.max(draft.endMs, event.endMs);
       break;
     case "extra_time":
-      draft.extraTimeTaken = true;
+      draft.extraTimeMinutes = (draft.extraTimeMinutes ?? 0) + event.minutes;
       draft.endMs = Math.max(draft.endMs, event.endMs);
       break;
     case "access_window_ended":
@@ -85,7 +104,10 @@ function foldEvent(drafts: Map<string, Draft>, event: DetourEvent): void {
       draft.recordedEndMs = Math.max(draft.recordedEndMs ?? 0, event.endedAtMs);
       break;
     case "exit_hit":
+      draft.exitHits.push({ atMs: event.atMs, via: event.via });
+      break;
     case "follow_up":
+      draft.followUp = event.followUp;
       break;
   }
 }
@@ -95,9 +117,11 @@ export function collectAccessWindows(events: readonly DetourEvent[]): readonly A
   const drafts = new Map<string, Draft>();
   for (const event of events) foldEvent(drafts, event);
   const windows: AccessWindow[] = [];
-  for (const [requestId, draft] of drafts) {
-    if (draft.reason === null || draft.startMs === null) continue;
-    windows.push({ ...draft, requestId, reason: draft.reason, startMs: draft.startMs });
+  for (const draft of drafts.values()) {
+    const { reason, startMs } = draft;
+    if (reason === null || startMs === null) continue;
+    const exitHits = draft.exitHits.toSorted((a, b) => a.atMs - b.atMs);
+    windows.push({ ...draft, reason, startMs, exitHits });
   }
   return windows.toSorted((a, b) => a.startMs - b.startMs);
 }
@@ -146,7 +170,7 @@ export function latestWindowFor(
 
 /** True when the one-time Extra time can still be added to `window` at `nowMs`. */
 export function canTakeExtraTime(window: AccessWindow, nowMs: number): boolean {
-  return window.earlyEnd === null && !window.extraTimeTaken && window.endMs <= nowMs;
+  return window.earlyEnd === null && window.extraTimeMinutes === null && window.endMs <= nowMs;
 }
 
 /**

@@ -33,6 +33,7 @@ function requestEntry(overrides: Partial<RequestHistoryEntry> = {}): RequestHist
     atMs: Date.UTC(2026, 2, 14, 9, 0),
     timeZone: "Europe/Paris",
     openedAtMs: Date.UTC(2026, 2, 14, 9, 0),
+    open: false,
     extraTimeMinutes: null,
     endedEarly: false,
     exitHits: [],
@@ -177,6 +178,19 @@ describe("HistoryApp", () => {
       "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Got what I came for",
       "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Drifted",
       "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Wasn't worth it",
+    ]);
+  });
+
+  it("shows a Request whose Access window is still open as open, not unanswered", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(
+      historyReply([{ day: "2026-03-14", entries: [requestEntry({ open: true })] }]),
+    );
+
+    renderHistory();
+
+    const day = await screen.findByRole("region", { name: "Saturday, March 14, 2026" });
+    expect(rowTexts(day)).toEqual([
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Open now",
     ]);
   });
 

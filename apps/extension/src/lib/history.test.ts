@@ -189,6 +189,25 @@ describe("list history", () => {
     ]);
   });
 
+  it("marks a Request's window as open until it ends", async () => {
+    const background = createTestBackground();
+    const start = Date.UTC(2026, 2, 14, 9, 0);
+    await guard(background, "example.com", at(start - MINUTE));
+    await makeRequest(background, at(start), { minutes: 5, reason: "quick look" });
+    const rowAt = async (nowMs: number) => {
+      const reply = await background.handleMessage(
+        { type: "list_history" },
+        extensionSender(),
+        at(nowMs),
+      );
+      assert(reply.ok && reply.type === "history", JSON.stringify(reply));
+      return reply.days[0]?.entries.find((entry) => entry.kind === "request");
+    };
+
+    expect(await rowAt(start + 4 * MINUTE)).toMatchObject({ open: true, followUp: null });
+    expect(await rowAt(start + 5 * MINUTE)).toMatchObject({ open: false, followUp: null });
+  });
+
   it("lists setting changes in time order among the Requests", async () => {
     const background = createTestBackground();
     const start = Date.UTC(2026, 2, 14, 9, 0);
