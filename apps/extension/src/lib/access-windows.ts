@@ -14,7 +14,8 @@ export type ExitHit = { readonly atMs: number; readonly via: ExitHitVia };
  */
 export type AccessWindow = {
   readonly requestId: string;
-  readonly domain: string;
+  /** The guarded site the window opens. */
+  readonly site: string;
   readonly reason: string;
   readonly minutes: number;
   readonly startMs: number;
@@ -35,13 +36,14 @@ export type AccessWindow = {
 /** An Access window that is open now: its site is allowed until `endMs`. */
 export type OpenAccessWindow = Pick<
   AccessWindow,
-  "requestId" | "domain" | "reason" | "startMs" | "endMs"
+  "requestId" | "site" | "reason" | "startMs" | "endMs"
 >;
 
 /** What the end-of-window dialog shows about the window that just ended on its site. */
 export type EndedAccessWindow = {
   readonly requestId: string;
-  readonly domain: string;
+  /** The guarded site the window opens. */
+  readonly site: string;
   readonly reason: string;
   readonly minutes: number;
   readonly endedAtMs: number;
@@ -51,7 +53,7 @@ export type EndedAccessWindow = {
 /** A window being folded: its Request or opening may not have been seen yet. */
 type Draft = {
   requestId: string;
-  domain: string;
+  site: string;
   reason: string | null;
   minutes: number;
   startMs: number | null;
@@ -63,12 +65,12 @@ type Draft = {
   followUp: FollowUp | null;
 };
 
-function draftFor(drafts: Map<string, Draft>, requestId: string, domain: string): Draft {
+function draftFor(drafts: Map<string, Draft>, requestId: string, site: string): Draft {
   const existing = drafts.get(requestId);
   if (existing) return existing;
   const created: Draft = {
     requestId,
-    domain,
+    site,
     reason: null,
     minutes: 0,
     startMs: null,
@@ -151,21 +153,21 @@ export function openAccessWindows(
 ): readonly OpenAccessWindow[] {
   return windows
     .filter((window) => isOpen(window, nowMs))
-    .map(({ requestId, domain, reason, startMs, endMs }) => ({
+    .map(({ requestId, site, reason, startMs, endMs }) => ({
       requestId,
-      domain,
+      site,
       reason,
       startMs,
       endMs,
     }));
 }
 
-/** The most recent window on `domain`, whatever its state. */
+/** The most recent window on `site`, whatever its state. */
 export function latestWindowFor(
   windows: readonly AccessWindow[],
-  domain: string,
+  site: string,
 ): AccessWindow | null {
-  return windows.findLast((window) => window.domain === domain) ?? null;
+  return windows.findLast((window) => window.site === site) ?? null;
 }
 
 /** True when the one-time Extra time can still be added to `window` at `nowMs`. */
@@ -183,12 +185,12 @@ export function endedWindowContext(
   nowMs: number,
 ): EndedAccessWindow | null {
   const candidates =
-    host === null ? windows : windows.filter((item) => hostnameMatchesDomain(host, item.domain));
+    host === null ? windows : windows.filter((item) => hostnameMatchesDomain(host, item.site));
   const window = candidates.at(-1);
   if (window === undefined || window.earlyEnd !== null || window.endMs > nowMs) return null;
   return {
     requestId: window.requestId,
-    domain: window.domain,
+    site: window.site,
     reason: window.reason,
     minutes: window.minutes,
     endedAtMs: window.endMs,

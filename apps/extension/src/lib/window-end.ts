@@ -23,17 +23,17 @@ export async function recordFollowUp(
   const answered = events.some(
     (event) => event.type === "follow_up" && event.requestId === ended.requestId,
   );
-  if (answered) return ok(ended.domain);
+  if (answered) return ok(ended.site);
   const committed = await commitChange(ctx.db, {
     settings: {},
     events: [
       newEvent(ctx.clock, {
         type: "follow_up",
-        site: ended.domain,
+        site: ended.site,
         requestId: ended.requestId,
         followUp,
       }),
     ],
   });
-  return committed.ok ? ok(ended.domain) : committed;
+  return committed.ok ? ok(ended.site) : committed;
 }

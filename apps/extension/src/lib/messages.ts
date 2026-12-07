@@ -64,7 +64,8 @@ export type ExtensionResponse =
       readonly ok: true;
       readonly type: "extra_time_added";
       readonly domain: string;
-      readonly expiresAtMs: number;
+      /** The window's new end, with the Extra time. */
+      readonly endMs: number;
     }
   | {
       readonly ok: true;

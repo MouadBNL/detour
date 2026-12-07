@@ -104,7 +104,7 @@ async function dispatchMutation(
         ok: true,
         type: "grant_installed",
         domain: extra.domain,
-        expiresAtMs: extra.expiresAtMs,
+        expiresAtMs: extra.endMs,
         sessionRuleCount: status.sessionRuleCount,
       }));
       break;
@@ -139,7 +139,7 @@ async function addExtraTime(ctx: StepContext, sender: Sender): Promise<Extension
     ok: true,
     type: "extra_time_added",
     domain: extra.domain,
-    expiresAtMs: extra.expiresAtMs,
+    endMs: extra.endMs,
   }));
 }
 

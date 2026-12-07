@@ -151,7 +151,7 @@ describe("clear history", () => {
     expect(before.status.state).toMatchObject({
       paused: false,
       sites: [{ domain: "example.com" }, { domain: "news.org" }],
-      accessWindows: [{ domain: "news.org", endMs: START + 40 * MINUTE }],
+      accessWindows: [{ site: "news.org", endMs: START + 40 * MINUTE }],
     });
     expect(before.sessionRules).toHaveLength(1);
   });

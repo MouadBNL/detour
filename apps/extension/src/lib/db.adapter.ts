@@ -125,7 +125,7 @@ function parseRecords(
   rawSettings: {
     readonly guardedSites: unknown;
     readonly paused: unknown;
-    readonly pending: unknown;
+    readonly pendingTabSweeps: unknown;
   },
   rawEvents: readonly unknown[],
 ): Result<GuardRecords, DbError> {
@@ -146,7 +146,7 @@ function parseRecords(
   const pendingTabSweeps = parseSetting(
     "pendingTabSweeps",
     SETTING_SCHEMAS.pendingTabSweeps,
-    rawSettings.pending,
+    rawSettings.pendingTabSweeps,
     DEFAULT_SETTINGS.pendingTabSweeps,
   );
   if (!pendingTabSweeps.ok) return pendingTabSweeps;
@@ -179,14 +179,14 @@ export async function readGuardRecords(db: DetourDb): Promise<Result<GuardRecord
   try {
     const tx = db.transaction(["settings", "events"], "readonly");
     const settings = tx.objectStore("settings");
-    const [guardedSites, paused, pending, events] = await Promise.all([
+    const [guardedSites, paused, pendingTabSweeps, events] = await Promise.all([
       settings.get("guardedSites"),
       settings.get("paused"),
       settings.get("pendingTabSweeps"),
       tx.objectStore("events").index("by-time").getAll(),
       tx.done,
     ]);
-    return parseRecords({ guardedSites, paused, pending }, events);
+    return parseRecords({ guardedSites, paused, pendingTabSweeps }, events);
   } catch (cause) {
     return err({ type: "storage_failed", operation: "read", cause });
   }

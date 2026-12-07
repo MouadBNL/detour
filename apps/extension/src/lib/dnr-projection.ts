@@ -54,7 +54,7 @@ export function projectDnrRules(
 
   const openSites = [
     ...new Set(
-      state.accessWindows.filter((window) => window.endMs > nowMs).map((window) => window.domain),
+      state.accessWindows.filter((window) => window.endMs > nowMs).map((window) => window.site),
     ),
   ];
   const sessionRules: Browser.declarativeNetRequest.Rule[] = openSites.map((domain, index) => ({

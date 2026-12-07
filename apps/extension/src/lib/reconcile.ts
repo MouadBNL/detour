@@ -88,13 +88,13 @@ function endWindows(
   const events = ended.map((window) =>
     newEvent(clock, {
       type: "access_window_ended",
-      site: window.domain,
+      site: window.site,
       requestId: window.requestId,
       endedAtMs: window.endMs,
       cause: "scheduled",
     }),
   );
-  const endedDomains = [...new Set(ended.map((window) => window.domain))];
+  const endedDomains = [...new Set(ended.map((window) => window.site))];
   const withEnds = applyChange(records, { settings: {}, events });
   const pendingTabSweeps = computePendingSweep(
     deriveGuardState(withEnds, clock.nowMs),
@@ -105,7 +105,7 @@ function endWindows(
 
 function alarmTarget(state: GuardState, nowMs: number): number | null {
   const end = nextWindowEndMs(state);
-  if (state.pendingSweepDomains.length === 0) return end;
+  if (state.pendingTabSweeps.length === 0) return end;
   const retryAt = nowMs + RETRY_DELAY_MS;
   return end === null ? retryAt : Math.min(end, retryAt);
 }
@@ -133,16 +133,16 @@ async function sweepPending(
   Result<{ readonly state: GuardState; readonly sweptTabIds: readonly number[] }, ReconcileError>
 > {
   const action = ctx.options?.expiredAction ?? "overlay";
-  const swept = await sweepTabsForDomains(state.pendingSweepDomains, getBlockedPageUrl(), action);
+  const swept = await sweepTabsForDomains(state.pendingTabSweeps, getBlockedPageUrl(), action);
   if (!swept.ok) return swept;
   const { failedDomains, sweptTabIds, sweptDomains } = swept.value;
-  if (failedDomains.length === state.pendingSweepDomains.length) return ok({ state, sweptTabIds });
+  if (failedDomains.length === state.pendingTabSweeps.length) return ok({ state, sweptTabIds });
   const persisted = await commitChange(ctx.db, {
     settings: { pendingTabSweeps: failedDomains },
     events: exitHits(ctx, windows, sweptDomains),
   });
   if (!persisted.ok) return persisted;
-  return ok({ state: { ...state, pendingSweepDomains: failedDomains }, sweptTabIds });
+  return ok({ state: { ...state, pendingTabSweeps: failedDomains }, sweptTabIds });
 }
 
 /** Replaces Detour's dynamic and session rules; a failure sets a retry alarm. */

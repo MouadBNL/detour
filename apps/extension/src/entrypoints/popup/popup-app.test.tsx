@@ -28,7 +28,7 @@ function makeState(overrides: Partial<GuardState> = {}): GuardState {
     paused: false,
     sites: [],
     accessWindows: [],
-    pendingSweepDomains: [],
+    pendingTabSweeps: [],
     ...overrides,
   };
 }

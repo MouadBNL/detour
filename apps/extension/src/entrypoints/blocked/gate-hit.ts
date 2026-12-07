@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { BlockedTarget } from "../../lib/blocked-target.ts";
-import { recordGateHit } from "../../lib/extension-api.ts";
+import { requestGateHit } from "../../lib/extension-api.ts";
 
 /** Where the Gate keeps its Gate hit ID, so reloading the page reuses it. */
 const GATE_HIT_HASH_PREFIX = "#gate-hit=";
@@ -24,7 +24,7 @@ async function gateHitFor(target: BlockedTarget, isGateHit: boolean): Promise<st
   if (!isGateHit) return null;
   const remembered = rememberedGateHit();
   if (remembered !== null) return remembered;
-  const recorded = await recordGateHit(target.host);
+  const recorded = await requestGateHit(target.host);
   if (!recorded.ok) return null;
   rememberGateHit(recorded.value);
   return recorded.value;

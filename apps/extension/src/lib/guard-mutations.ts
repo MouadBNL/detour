@@ -43,7 +43,7 @@ type RequestError =
   | ReasonTooLongError;
 
 type AccessResult = ReconcileResult & {
-  readonly extra: { readonly domain: string; readonly expiresAtMs: number };
+  readonly extra: { readonly domain: string; readonly endMs: number };
 };
 
 /** Ends every open window on `domain` before its scheduled end, for `cause`. */
@@ -54,7 +54,7 @@ function endOpenWindowsEarly(
   cause: Exclude<WindowEndCause, "scheduled">,
 ): readonly DetourEvent[] {
   return windows
-    .filter((window) => window.domain === domain && isOpen(window, clock.nowMs))
+    .filter((window) => window.site === domain && isOpen(window, clock.nowMs))
     .map((window) =>
       newEvent(clock, {
         type: "access_window_ended",
@@ -171,7 +171,7 @@ export async function grantDomainAccess(
     return err({ type: "reason_too_long", maxLength: MAX_REASON_LENGTH });
   }
   const { clock } = ctx;
-  const expiresAtMs = clock.nowMs + Math.round(input.durationMinutes * 60_000);
+  const endMs = clock.nowMs + Math.round(input.durationMinutes * 60_000);
 
   return commitGuardStep(ctx, (records) => {
     const site = findMatchingGuardedSite(host.value, records.settings.guardedSites);
@@ -192,10 +192,10 @@ export async function grantDomainAccess(
         ...scoped,
         type: "access_window_opened",
         startMs: clock.nowMs,
-        endMs: expiresAtMs,
+        endMs,
       }),
     ];
-    return ok({ change: { settings: {}, events }, extra: { domain: site.domain, expiresAtMs } });
+    return ok({ change: { settings: {}, events }, extra: { domain: site.domain, endMs } });
   });
 }
 
@@ -208,7 +208,7 @@ export async function takeExtraTime(
   senderHost: string,
 ): Promise<Result<AccessResult, ReconcileError | ExtraTimeUnavailableError>> {
   const { clock } = ctx;
-  const expiresAtMs = clock.nowMs + EXTRA_TIME_MINUTES * 60_000;
+  const endMs = clock.nowMs + EXTRA_TIME_MINUTES * 60_000;
   return commitGuardStep(ctx, (records) => {
     const site = findMatchingGuardedSite(senderHost, records.settings.guardedSites);
     const window = site ? latestWindowFor(collectAccessWindows(records.events), site.domain) : null;
@@ -220,11 +220,11 @@ export async function takeExtraTime(
       site: site.domain,
       requestId: window.requestId,
       minutes: EXTRA_TIME_MINUTES,
-      endMs: expiresAtMs,
+      endMs,
     });
     return ok({
       change: { settings: {}, events: [extraTime] },
-      extra: { domain: site.domain, expiresAtMs },
+      extra: { domain: site.domain, endMs },
     });
   });
 }

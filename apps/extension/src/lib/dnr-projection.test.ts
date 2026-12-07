@@ -19,20 +19,20 @@ describe("projectDnrRules", () => {
       accessWindows: [
         {
           requestId: "r1",
-          domain: "example.com",
+          site: "example.com",
           reason: "check one doc",
           startMs: 1_000,
           endMs: 301_000,
         },
         {
           requestId: "r2",
-          domain: "news.ycombinator.com",
+          site: "news.ycombinator.com",
           reason: "ended window",
           startMs: 1_000,
           endMs: 2_000,
         },
       ],
-      pendingSweepDomains: [],
+      pendingTabSweeps: [],
     };
 
     const chromeProjection = projectDnrRules(

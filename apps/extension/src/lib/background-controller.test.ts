@@ -143,7 +143,7 @@ describe("access and expiry", () => {
     expect(mockState.sessionRules[0]?.condition.requestDomains).toEqual(["example.com"]);
     expect(mockState.alarmWhenMs).toBe(320_000);
     expect((await statusAt(background, 30_000)).state.accessWindows).toMatchObject([
-      { domain: "example.com", reason: "quick lookup", startMs: 20_000, endMs: 320_000 },
+      { site: "example.com", reason: "quick lookup", startMs: 20_000, endMs: 320_000 },
     ]);
   });
 
@@ -155,7 +155,7 @@ describe("access and expiry", () => {
     expect(overlaid.value.expiredDomains).toEqual(["example.com"]);
     expect(mockState.sessionRules).toHaveLength(0);
     expect(mockState.injectedTabIds).toEqual([42]);
-    expect(overlaid.value.status.state.pendingSweepDomains).toEqual([]);
+    expect(overlaid.value.status.state.pendingTabSweeps).toEqual([]);
     expect(mockState.alarmWhenMs).toBeNull();
 
     await request(background, 160_000, 1, "again");
@@ -182,7 +182,7 @@ describe("access and expiry", () => {
     const reply = await expiryContext(background, "https://sub.example.com/feed", 150_000);
     assert(reply.ok && reply.type === "expiry_context");
     expect(reply.context).toMatchObject({
-      domain: "example.com",
+      site: "example.com",
       reason: "quick lookup",
       minutes: 2,
       endedAtMs: 140_000,
@@ -248,7 +248,7 @@ describe("Extra time", () => {
       ok: true,
       type: "extra_time_added",
       domain: "example.com",
-      expiresAtMs: 280_000,
+      endMs: 280_000,
     });
     expect(mockState.sessionRules).toHaveLength(1);
     expect(mockState.alarmWhenMs).toBe(280_000);
@@ -359,9 +359,7 @@ describe("serialized operations and retries", () => {
     mockState.failQuery = true;
     const failed = await background.reconcile(at(200_000));
     expect(failed).toMatchObject({ ok: false, error: { type: "tabs_scripting_failed" } });
-    expect((await statusAt(background, 200_000)).state.pendingSweepDomains).toEqual([
-      "example.com",
-    ]);
+    expect((await statusAt(background, 200_000)).state.pendingTabSweeps).toEqual(["example.com"]);
     expect(mockState.alarmWhenMs).toBe(230_000);
 
     mockState.failQuery = false;
@@ -369,7 +367,7 @@ describe("serialized operations and retries", () => {
     assert(retried.ok);
     expect(retried.value.expiredDomains).toEqual([]);
     expect(retried.value.sweptTabIds).toEqual([42]);
-    expect(retried.value.status.state.pendingSweepDomains).toEqual([]);
+    expect(retried.value.status.state.pendingTabSweeps).toEqual([]);
     expect(mockState.alarmWhenMs).toBeNull();
   });
 
@@ -380,7 +378,7 @@ describe("serialized operations and retries", () => {
     mockState.failRedirect = true;
     const partial = await background.reconcile(at(200_000));
     assert(partial.ok);
-    expect(partial.value.status.state.pendingSweepDomains).toEqual(["example.com"]);
+    expect(partial.value.status.state.pendingTabSweeps).toEqual(["example.com"]);
     expect(mockState.alarmWhenMs).toBe(230_000);
 
     mockState.failInjection = false;
@@ -388,7 +386,7 @@ describe("serialized operations and retries", () => {
     const retried = await background.reconcile(at(230_000));
     assert(retried.ok);
     expect(mockState.injectedTabIds).toEqual([42]);
-    expect(retried.value.status.state.pendingSweepDomains).toEqual([]);
+    expect(retried.value.status.state.pendingTabSweeps).toEqual([]);
   });
 });
 

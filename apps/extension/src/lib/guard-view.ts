@@ -12,7 +12,7 @@ export type GuardState = {
   readonly sites: readonly GuardedSite[];
   readonly accessWindows: readonly OpenAccessWindow[];
   /** Guarded sites whose ended-window tab sweep has not completed yet (retried on reconcile). */
-  readonly pendingSweepDomains: readonly string[];
+  readonly pendingTabSweeps: readonly string[];
 };
 
 /** The guard state nothing has been written for (also used when the database is unavailable). */
@@ -20,7 +20,7 @@ export const EMPTY_GUARD_STATE: GuardState = {
   paused: false,
   sites: [],
   accessWindows: [],
-  pendingSweepDomains: [],
+  pendingTabSweeps: [],
 };
 
 /** Guarded sites, pause, open Access windows (from the log) and pending sweeps at `nowMs`. */
@@ -29,7 +29,7 @@ export function deriveGuardState(records: GuardRecords, nowMs: number): GuardSta
     paused: records.settings.paused,
     sites: records.settings.guardedSites,
     accessWindows: openAccessWindows(collectAccessWindows(records.events), nowMs),
-    pendingSweepDomains: records.settings.pendingTabSweeps,
+    pendingTabSweeps: records.settings.pendingTabSweeps,
   };
 }
 

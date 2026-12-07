@@ -29,8 +29,8 @@ export function computePendingSweep(
 ): readonly string[] {
   if (state.paused) return [];
   const guarded = new Set(state.sites.map((site) => site.domain));
-  const open = new Set(state.accessWindows.map((window) => window.domain));
-  return [...new Set([...state.pendingSweepDomains, ...additions])].filter(
+  const open = new Set(state.accessWindows.map((window) => window.site));
+  return [...new Set([...state.pendingTabSweeps, ...additions])].filter(
     (domain) => guarded.has(domain) && !open.has(domain),
   );
 }

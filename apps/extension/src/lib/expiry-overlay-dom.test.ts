@@ -11,7 +11,7 @@ type Reply = Result<ExtensionResponse, RuntimeError>;
 const REASON = "check the release notes";
 
 const context = (overrides: Partial<EndedAccessWindow> = {}): EndedAccessWindow => ({
-  domain: "news.example",
+  site: "news.example",
   reason: REASON,
   requestId: "request-1",
   minutes: 5,
@@ -31,7 +31,7 @@ const extraTimeAdded: Reply = ok({
   ok: true,
   type: "extra_time_added",
   domain: "news.example",
-  expiresAtMs: 121_000,
+  endMs: 121_000,
 });
 
 function buttons(shadow: ShadowRoot): HTMLButtonElement[] {

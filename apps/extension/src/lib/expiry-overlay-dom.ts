@@ -57,8 +57,8 @@ function renderParts(context: EndedAccessWindow | null): OverlayParts {
   card.setAttribute("aria-modal", "true");
   card.setAttribute("aria-label", "Detour pass expired");
 
-  const domain = context?.domain ?? window.location.hostname;
-  const eyebrow = createElement("p", "detour-eyebrow", `Detour · ${domain}`);
+  const site = context?.site ?? window.location.hostname;
+  const eyebrow = createElement("p", "detour-eyebrow", `Detour · ${site}`);
   const title = createElement(
     "h2",
     "detour-title",
