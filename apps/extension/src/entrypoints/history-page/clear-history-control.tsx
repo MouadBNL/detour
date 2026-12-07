@@ -2,7 +2,7 @@ import { Button } from "@detour/ui";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { describeExtensionApiError } from "../../lib/extension-api.ts";
-import { useClearHistory } from "./use-history.ts";
+import { useClearHistory } from "./use-clear-history.ts";
 
 /** "Clear all history", behind an inline confirmation. Open Access windows are kept. */
 export function ClearHistoryControl() {

@@ -3,13 +3,14 @@ import { Shield } from "lucide-react";
 import { describeExtensionApiError } from "../../lib/extension-api.ts";
 import { AddSiteForm } from "./add-site-form.tsx";
 import { PauseToggle } from "./pause-toggle.tsx";
+import { popupViewOf } from "./popup-view.ts";
 import { SiteList } from "./site-list.tsx";
 import { usePopupStatus } from "./use-popup-queries.ts";
 
 export function PopupApp() {
   const { data: status, error, isPending } = usePopupStatus();
-  const paused = status?.state.paused ?? false;
-  const available = status?.database === "available";
+  const view = popupViewOf(status);
+  const paused = view.database === "available" && view.status.state.paused;
 
   return (
     <main className="flex w-80 flex-col gap-3 bg-canvas p-4 text-fg">
@@ -32,7 +33,7 @@ export function PopupApp() {
           </a>
         </div>
       </header>
-      {status?.database === "unavailable" ? (
+      {view.database === "unavailable" ? (
         <p role="alert" className="rounded-lg border border-line bg-surface p-3 text-sm text-fg">
           Detour doesn't work in permanent private browsing. The browser won't let it keep your
           guarded sites, so nothing is guarded here.
@@ -50,9 +51,9 @@ export function PopupApp() {
           <Skeleton className="h-8 w-full" />
         </>
       ) : null}
-      {available ? <PauseToggle paused={paused} /> : null}
-      {status?.database === "unavailable" ? null : <AddSiteForm />}
-      {available ? <SiteList sites={status.sites} /> : null}
+      {view.database === "available" ? <PauseToggle paused={paused} /> : null}
+      {view.database === "unavailable" ? null : <AddSiteForm />}
+      {view.database === "available" ? <SiteList sites={view.status.sites} /> : null}
       {error ? (
         <p role="alert" className="text-xs text-danger">
           Could not load Detour status. {describeExtensionApiError(error)}
