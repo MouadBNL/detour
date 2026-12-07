@@ -66,7 +66,7 @@ async function outline(background: TestBackground) {
     day.day,
     day.entries.map((entry) => {
       if (entry.kind === "request") return `request: ${entry.reason}`;
-      if (entry.kind === "walk_away") return `walk away: ${entry.site}`;
+      if (entry.kind === "gate_hit") return `gate hit: ${entry.site}`;
       return `${entry.change}: ${entry.site}`;
     }),
   ]);
@@ -237,7 +237,7 @@ describe("list history", () => {
     ]);
   });
 
-  it("shows a Gate hit with no Request as a walk-away entry", async () => {
+  it("shows a Gate hit no Request followed as its own entry", async () => {
     const background = createTestBackground();
     const start = Date.UTC(2026, 2, 14, 9, 0);
     await guard(background, "example.com", at(start));
@@ -247,12 +247,12 @@ describe("list history", () => {
     expect(await outline(background)).toEqual([
       [
         "2026-03-14",
-        ["request: without the Gate", "walk away: example.com", "site_added: example.com"],
+        ["request: without the Gate", "gate hit: example.com", "site_added: example.com"],
       ],
     ]);
     const [day] = await listHistory(background);
     expect(day?.entries[1]).toEqual({
-      kind: "walk_away",
+      kind: "gate_hit",
       id: gateHitId,
       site: "example.com",
       atMs: start + MINUTE,

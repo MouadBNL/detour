@@ -2,7 +2,7 @@ import { FOLLOW_UP_LABELS } from "../../lib/follow-up.ts";
 import type {
   RequestHistoryEntry,
   SettingChangeHistoryEntry,
-  WalkAwayHistoryEntry,
+  GateHitHistoryEntry,
 } from "../../lib/history.ts";
 
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", {
@@ -63,6 +63,6 @@ export function describeSettingChange(entry: SettingChangeHistoryEntry): string 
 }
 
 /** One line for a Gate hit no Request followed, like "Walked away from example.com". */
-export function describeWalkAway(entry: WalkAwayHistoryEntry): string {
+export function describeGateHit(entry: GateHitHistoryEntry): string {
   return `Walked away from ${entry.site}`;
 }

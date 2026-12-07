@@ -40,7 +40,7 @@ export function PopupApp() {
       ) : (
         <p className="text-sm text-fg-muted">
           {paused
-            ? "Interceptions are paused for now."
+            ? "Detour is paused. Guarded sites open without the Gate."
             : "Active on your guarded sites. Take a breath before you detour."}
         </p>
       )}

@@ -156,7 +156,7 @@ describe("mountExpiryOverlay", () => {
     expect(document.activeElement).toBe(pageInput);
   });
 
-  it("disables wrap-up when Extra time is unavailable while keeping Follow-ups retryable", async () => {
+  it("locks the Extra time button when Extra time is unavailable while keeping Follow-ups retryable", async () => {
     const send = vi
       .fn<(message: ExtensionMessage) => Promise<Reply>>()
       .mockResolvedValueOnce(
@@ -216,7 +216,7 @@ describe("mountExpiryOverlay", () => {
     expect(shadow.activeElement).toBe(second);
     pressTab(second);
     expect(shadow.activeElement).toBe(third);
-    // There is no wrap-up button, so Tab wraps from the last Follow-up button to the first.
+    // There is no Extra time button, so Tab wraps from the last Follow-up button to the first.
     pressTab(third);
     expect(shadow.activeElement).toBe(first);
     pressTab(first, true);

@@ -55,7 +55,7 @@ async function outline(background: TestBackground, clock: Clock) {
   return reply.days.flatMap((day) =>
     day.entries.map((entry) => {
       if (entry.kind === "request") return `request: ${entry.reason}`;
-      if (entry.kind === "walk_away") return `walk_away: ${entry.site}`;
+      if (entry.kind === "gate_hit") return `gate_hit: ${entry.site}`;
       return `${entry.change}: ${entry.site}`;
     }),
   );
@@ -67,7 +67,7 @@ async function statusAt(background: TestBackground, clock: Clock) {
   return reply.status;
 }
 
-/** Guards two sites, then leaves a finished Access window, a walk-away and an open window. */
+/** Guards two sites, then leaves a finished Access window, a Gate hit no Request followed and an open window. */
 async function seedHistory(background: TestBackground) {
   await guard(background, "example.com", at(START));
   await guard(background, "news.org", at(START));

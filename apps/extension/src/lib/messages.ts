@@ -4,7 +4,7 @@ import { MAX_REASON_LENGTH } from "./form-schemas.ts";
 import type { GuardState } from "./guard-view.ts";
 import type { HistoryDay } from "./history.ts";
 
-/** Longest pass a `grant_access` message may request. */
+/** Longest Access window a Request may ask for. */
 const MAX_GRANT_MINUTES = 240;
 
 /** Whether the background could open its IndexedDB (not in Firefox permanent private browsing). */
@@ -91,12 +91,12 @@ function isGateHitId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_GATE_HIT_ID_LENGTH;
 }
 
-/** True when `minutes` is a finite pass length between 1 and `MAX_GRANT_MINUTES`. */
+/** True when `minutes` is a finite Request length between 1 and `MAX_GRANT_MINUTES`. */
 export function isValidGrantDuration(minutes: number): boolean {
   return Number.isFinite(minutes) && minutes >= 1 && minutes <= MAX_GRANT_MINUTES;
 }
 
-/** Validates a `grant_access` payload: a pass length, a reason and an optional Gate hit ID. */
+/** Validates a `grant_access` payload: a Request's minutes, its reason and an optional Gate hit ID. */
 function parseGrantAccess(raw: Record<string, unknown>): ExtensionMessage | null {
   const domain = raw["domain"];
   const durationMinutes = raw["durationMinutes"];

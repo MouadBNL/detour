@@ -7,7 +7,7 @@ import type {
   HistoryDay,
   RequestHistoryEntry,
   SettingChangeHistoryEntry,
-  WalkAwayHistoryEntry,
+  GateHitHistoryEntry,
 } from "../../lib/history.ts";
 import type { ExtensionMessage, ExtensionResponse } from "../../lib/messages.ts";
 import { HistoryApp } from "./history-app.tsx";
@@ -58,8 +58,8 @@ function settingEntry(
   };
 }
 
-function walkAwayEntry(site: string, atMs: number): WalkAwayHistoryEntry {
-  return { kind: "walk_away", id: `hit-${String(atMs)}`, site, atMs, timeZone: "Europe/Paris" };
+function gateHitEntry(site: string, atMs: number): GateHitHistoryEntry {
+  return { kind: "gate_hit", id: `hit-${String(atMs)}`, site, atMs, timeZone: "Europe/Paris" };
 }
 
 /** `hour`:00 on March 14, 2026 in Paris (UTC+1). */
@@ -250,15 +250,15 @@ describe("HistoryApp", () => {
     ]);
   });
 
-  it("shows Gate hits with no Request as walk-away entries between rows", async () => {
+  it("shows Gate hits no Request followed as entries between rows", async () => {
     mocks.sendMessage.mockResolvedValueOnce(
       historyReply([
         {
           day: "2026-03-14",
           entries: [
-            walkAwayEntry("news.org", parisTime(16)),
+            gateHitEntry("news.org", parisTime(16)),
             requestEntry(),
-            walkAwayEntry("example.com", parisTime(9)),
+            gateHitEntry("example.com", parisTime(9)),
           ],
         },
       ]),

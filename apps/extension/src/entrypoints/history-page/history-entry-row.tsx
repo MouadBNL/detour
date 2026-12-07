@@ -2,7 +2,7 @@ import type { HistoryEntry } from "../../lib/history.ts";
 import {
   describeRequestOutcome,
   describeSettingChange,
-  describeWalkAway,
+  describeGateHit,
   formatTimeIn,
 } from "./history-format.ts";
 
@@ -14,13 +14,13 @@ function EntryTime({ entry }: { entry: HistoryEntry }) {
   );
 }
 
-/** One entry of a history day: a Request row, or a setting change or walk-away between rows. */
+/** One entry of a history day: a Request row, or a setting change or Gate hit between rows. */
 export function HistoryEntryRow({ entry }: { entry: HistoryEntry }) {
   if (entry.kind !== "request") {
     return (
       <li className="flex items-baseline justify-between gap-3 px-3 py-1.5 text-sm text-fg-muted">
         <span>
-          {entry.kind === "walk_away" ? describeWalkAway(entry) : describeSettingChange(entry)}
+          {entry.kind === "gate_hit" ? describeGateHit(entry) : describeSettingChange(entry)}
         </span>
         <EntryTime entry={entry} />
       </li>

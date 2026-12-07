@@ -46,13 +46,13 @@ export type SettingChangeHistoryEntry = EntryBase & {
   readonly site: string | null;
 };
 
-/** A Gate hit no Request followed: the user walked away. */
-export type WalkAwayHistoryEntry = EntryBase & {
-  readonly kind: "walk_away";
+/** A Gate hit no Request followed: the user walked away from the Gate. */
+export type GateHitHistoryEntry = EntryBase & {
+  readonly kind: "gate_hit";
   readonly site: string;
 };
 
-export type HistoryEntry = RequestHistoryEntry | SettingChangeHistoryEntry | WalkAwayHistoryEntry;
+export type HistoryEntry = RequestHistoryEntry | SettingChangeHistoryEntry | GateHitHistoryEntry;
 
 /** The entries of one day, newest first. A day starts at 4:00 AM in each entry's own zone. */
 export type HistoryDay = {
@@ -100,7 +100,7 @@ function toEntry(event: DetourEvent, sources: RowSources): HistoryEntry | null {
   let entry: HistoryEntry | null = null;
   switch (event.type) {
     case "gate_hit":
-      entry = { ...time, kind: "walk_away", site: event.site };
+      entry = { ...time, kind: "gate_hit", site: event.site };
       break;
     case "request":
       entry = requestEntry(event, sources);
@@ -169,7 +169,7 @@ function groupByDay(entries: readonly HistoryEntry[]): readonly HistoryDay[] {
 /**
  * The user's history built from the event log at `nowMs`: one row per Request (with its Access
  * window's Extra time, early end, Exit hits, Follow-up and whether it is still open), one entry per
- * setting change and one walk-away entry per Gate hit no Request followed, grouped into days,
+ * setting change and one entry per Gate hit no Request followed, grouped into days,
  * newest day and newest entry first. Order of `events` does not matter.
  */
 export function buildHistory(events: readonly DetourEvent[], nowMs: number): readonly HistoryDay[] {
@@ -187,7 +187,7 @@ export function buildHistory(events: readonly DetourEvent[], nowMs: number): rea
   );
   const entries = events.flatMap((event) => {
     const entry = toEntry(event, sources);
-    return entry === null || (entry.kind === "walk_away" && linkedGateHits.has(entry.id))
+    return entry === null || (entry.kind === "gate_hit" && linkedGateHits.has(entry.id))
       ? []
       : [entry];
   });

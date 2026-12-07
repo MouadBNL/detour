@@ -33,9 +33,9 @@ async function requestPass(
 }
 
 /**
- * The blocked page's "request a pass" form: records the Gate hit on load (unless `isGateHit` is
- * false), then Zod validation on submit and `grant_access` linked to that Gate hit. Navigates to
- * the target only once the background worker has installed the allow rule.
+ * The Gate's Request form: records the Gate hit on load (unless `isGateHit` is false), then Zod
+ * validation on submit and `grant_access` linked to that Gate hit. Navigates to the target only
+ * once the background worker has opened the Access window.
  */
 export function useRequestPass(
   target: BlockedTarget,
