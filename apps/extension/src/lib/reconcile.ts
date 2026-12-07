@@ -5,7 +5,7 @@ import {
   windowsToEnd,
   type AccessWindow,
 } from "./access-windows.ts";
-import { getReconcileAlarmWhenMs, syncReconcileAlarm, type AlarmError } from "./alarms.adapter.ts";
+import { syncReconcileAlarm, type AlarmError } from "./alarms.adapter.ts";
 import type { Clock } from "./clock.ts";
 import {
   commitChange,
@@ -15,11 +15,9 @@ import {
   type GuardRecords,
   type StoreChange,
 } from "./db.adapter.ts";
-import { projectDnrRules } from "./dnr-projection.ts";
+import { projectDnrRules, type DnrProjection } from "./dnr-projection.ts";
 import {
   getBlockedPageUrl,
-  getDynamicRuleCount,
-  getSessionRuleCount,
   syncDynamicRules,
   syncSessionRules,
   type DnrError,
@@ -152,6 +150,26 @@ async function sweepPending(
   return ok({ state: { ...state, pendingSweepDomains: failedDomains }, sweptTabIds });
 }
 
+/** Replaces Detour's dynamic and session rules; a failure sets a retry alarm. */
+async function installRules(
+  rules: DnrProjection,
+  nowMs: number,
+): Promise<
+  Result<{ readonly dynamicRuleCount: number; readonly sessionRuleCount: number }, DnrError>
+> {
+  const dynamicRuleCount = await syncDynamicRules(rules.dynamicRules);
+  if (!dynamicRuleCount.ok) {
+    await scheduleRetry(nowMs);
+    return dynamicRuleCount;
+  }
+  const sessionRuleCount = await syncSessionRules(rules.sessionRules);
+  if (!sessionRuleCount.ok) {
+    await scheduleRetry(nowMs);
+    return sessionRuleCount;
+  }
+  return ok({ dynamicRuleCount: dynamicRuleCount.value, sessionRuleCount: sessionRuleCount.value });
+}
+
 /**
  * Applies committed state to the browser: DNR rules, pending tab sweeps, the alarm. On failure
  * a retry alarm is set; the next reconcile rebuilds everything from what is committed.
@@ -162,17 +180,11 @@ async function applyGuardState(
   expiredDomains: readonly string[],
 ): Promise<Result<ReconcileResult, ReconcileError>> {
   const { nowMs } = ctx.clock;
-  const projection = projectDnrRules(committed.state, getBlockedPageUrl(), nowMs);
-  const dynamicRuleCount = await syncDynamicRules(projection.dynamicRules);
-  if (!dynamicRuleCount.ok) {
-    await scheduleRetry(nowMs);
-    return dynamicRuleCount;
-  }
-  const sessionRuleCount = await syncSessionRules(projection.sessionRules);
-  if (!sessionRuleCount.ok) {
-    await scheduleRetry(nowMs);
-    return sessionRuleCount;
-  }
+  const rules = await installRules(
+    projectDnrRules(committed.state, getBlockedPageUrl(), nowMs),
+    nowMs,
+  );
+  if (!rules.ok) return rules;
   const swept = await sweepPending(ctx, committed.state, committed.windows);
   if (!swept.ok) {
     await scheduleRetry(nowMs);
@@ -188,8 +200,7 @@ async function applyGuardState(
       database: "available",
       state,
       sites: sites.value,
-      dynamicRuleCount: dynamicRuleCount.value,
-      sessionRuleCount: sessionRuleCount.value,
+      ...rules.value,
       nextAlarmAtMs: nextAlarmAtMs.value,
     },
     expiredDomains,
@@ -242,40 +253,26 @@ export function reconcile(ctx: StepContext): Promise<Result<ReconcileResult, Rec
   return commitGuardStep(ctx, () => ok({ change: NO_CHANGE, extra: null }));
 }
 
-async function readBrowserStatus(
-  state: GuardState,
-): Promise<Result<Omit<ExtensionStatus, "database">, ReconcileError>> {
-  const sites = await auditSitePermissions(state.sites);
-  if (!sites.ok) return sites;
-  const dynamicRuleCount = await getDynamicRuleCount();
-  if (!dynamicRuleCount.ok) return dynamicRuleCount;
-  const sessionRuleCount = await getSessionRuleCount();
-  if (!sessionRuleCount.ok) return sessionRuleCount;
-  const nextAlarmAtMs = await getReconcileAlarmWhenMs();
+/**
+ * Without a database nothing is guarded: removes every Detour rule and the alarm, which may be
+ * left from a time the database could open. A failed removal sets a retry alarm.
+ */
+export async function releaseGuarding(
+  clock: Clock,
+): Promise<Result<ReconcileResult, ReconcileError>> {
+  const rules = await installRules({ dynamicRules: [], sessionRules: [] }, clock.nowMs);
+  if (!rules.ok) return rules;
+  const nextAlarmAtMs = await syncReconcileAlarm(null);
   if (!nextAlarmAtMs.ok) return nextAlarmAtMs;
   return ok({
-    state,
-    sites: sites.value,
-    dynamicRuleCount: dynamicRuleCount.value,
-    sessionRuleCount: sessionRuleCount.value,
-    nextAlarmAtMs: nextAlarmAtMs.value,
+    status: {
+      database: "unavailable",
+      state: EMPTY_GUARD_STATE,
+      sites: [],
+      ...rules.value,
+      nextAlarmAtMs: nextAlarmAtMs.value,
+    },
+    expiredDomains: [],
+    sweptTabIds: [],
   });
-}
-
-/**
- * Reports status strictly read-only: no writes, DNR updates or tab sweeps. With no database
- * (`db === null`), nothing is guarded and the status says the database is unavailable.
- */
-export async function readExtensionStatus(
-  db: DetourDb | null,
-  clock: Clock,
-): Promise<Result<ExtensionStatus, ReconcileError>> {
-  if (db === null) {
-    const status = await readBrowserStatus(EMPTY_GUARD_STATE);
-    return status.ok ? ok({ ...status.value, database: "unavailable" }) : status;
-  }
-  const records = await readGuardRecords(db);
-  if (!records.ok) return records;
-  const status = await readBrowserStatus(deriveGuardState(records.value, clock.nowMs));
-  return status.ok ? ok({ ...status.value, database: "available" }) : status;
 }

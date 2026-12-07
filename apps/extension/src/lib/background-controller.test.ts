@@ -472,7 +472,6 @@ describe("database unavailable", () => {
     const reconciled = await background.reconcile(at(20_000));
     assert(reconciled.ok);
     expect(reconciled.value.status.database).toBe("unavailable");
-    expect(vi.mocked(syncDynamicRules)).not.toHaveBeenCalled();
     expect(mockState.dynamicRules).toEqual([]);
     expect(mockState.alarmWhenMs).toBeNull();
 
@@ -480,6 +479,27 @@ describe("database unavailable", () => {
     expect(status.database).toBe("unavailable");
     expect(status.state.sites).toEqual([]);
     expect(status.dynamicRuleCount).toBe(0);
+  });
+  it("removes rules and the alarm left from before when the database can't open", async () => {
+    const guarding = createTestBackground();
+    await seedAccessWindow(guarding, 20_000, 30);
+    expect(mockState.dynamicRules).toHaveLength(1);
+    expect(mockState.sessionRules).toHaveLength(1);
+    expect(mockState.alarmWhenMs).not.toBeNull();
+    const background = createTestBackground(await idbFactoryThatFailsToOpen(DETOUR_DB_NAME));
+
+    const reconciled = await background.reconcile(at(60_000));
+
+    assert(reconciled.ok);
+    expect(reconciled.value.status).toMatchObject({
+      database: "unavailable",
+      dynamicRuleCount: 0,
+      sessionRuleCount: 0,
+      nextAlarmAtMs: null,
+    });
+    expect(mockState.dynamicRules).toEqual([]);
+    expect(mockState.sessionRules).toEqual([]);
+    expect(mockState.alarmWhenMs).toBeNull();
   });
 });
 

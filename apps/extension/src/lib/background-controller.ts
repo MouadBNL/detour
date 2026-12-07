@@ -1,4 +1,4 @@
-import { ok, type Result } from "@detour/result";
+import type { Result } from "@detour/result";
 import type { Browser } from "wxt/browser";
 import { collectAccessWindows, endedWindowContext } from "./access-windows.ts";
 import { formatError } from "./background-errors.ts";
@@ -18,6 +18,7 @@ import {
 import { extractWebHostname } from "./guard-state.ts";
 import { clearHistory } from "./clear-history.ts";
 import type { FollowUp } from "./follow-up.ts";
+import { readExtensionStatus } from "./extension-status.ts";
 import { buildHistory } from "./history.ts";
 import {
   parseExtensionMessage,
@@ -25,8 +26,8 @@ import {
   type ExtensionResponse,
 } from "./messages.ts";
 import {
-  readExtensionStatus,
   reconcile,
+  releaseGuarding,
   type ReconcileError,
   type ReconcileOptions,
   type ReconcileResult,
@@ -232,10 +233,8 @@ export function createBackgroundController(idbFactory: IDBFactory): BackgroundCo
   const reconcileAt = (clock: Clock, options: ReconcileOptions = {}) =>
     enqueueBackground(async (): Promise<Result<ReconcileResult, ReconcileError>> => {
       const db = await connection.open();
-      if (db.ok) return reconcile({ db: db.value, clock, options });
-      // No database (Firefox permanent private browsing): nothing is guarded, no rules installed.
-      const status = await readExtensionStatus(null, clock);
-      return status.ok ? ok({ status: status.value, expiredDomains: [], sweptTabIds: [] }) : status;
+      // No database (Firefox permanent private browsing): nothing is guarded.
+      return db.ok ? reconcile({ db: db.value, clock, options }) : releaseGuarding(clock);
     });
 
   const handleMessage = async (
