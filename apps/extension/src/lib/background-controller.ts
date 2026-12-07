@@ -7,6 +7,7 @@ import type { Clock } from "./clock.ts";
 import { createDatabaseConnection, readGuardRecords, type DetourDb } from "./db.adapter.ts";
 import { buildBlockedRedirectUrl } from "./dnr-projection.ts";
 import { getBlockedPageUrl } from "./dnr.adapter.ts";
+import { recordGateHit } from "./gate-hits.ts";
 import {
   addGuardedSite,
   grantDomainAccess,
@@ -75,7 +76,8 @@ type PrivilegedMessage = Exclude<
       | "get_expiry_context"
       | "take_extra_time"
       | "submit_follow_up"
-      | "list_history";
+      | "list_history"
+      | "record_gate_hit";
   }
 >;
 
@@ -159,6 +161,14 @@ async function listHistory(db: DetourDb, clock: Clock): Promise<ExtensionRespons
   return { ok: true, type: "history", days: buildHistory(records.value.events, clock.nowMs) };
 }
 
+async function gateHitReply(ctx: StepContext, domain: string): Promise<ExtensionResponse> {
+  return replyWith(await recordGateHit(ctx, domain), (gateHitId) => ({
+    ok: true,
+    type: "gate_hit_recorded",
+    gateHitId,
+  }));
+}
+
 /** Handles a message whose sender is authorized, once the database is open. */
 function dispatchWithDatabase(
   db: DetourDb,
@@ -171,6 +181,7 @@ function dispatchWithDatabase(
   if (message.type === "take_extra_time") return addExtraTime(ctx, sender);
   if (message.type === "submit_follow_up") return submitFollowUp(message.followUp, sender);
   if (message.type === "list_history") return listHistory(db, clock);
+  if (message.type === "record_gate_hit") return gateHitReply(ctx, message.domain);
   return dispatchMutation(ctx, message);
 }
 

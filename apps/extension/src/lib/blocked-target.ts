@@ -12,6 +12,23 @@ export type BlockedTargetError =
 const RAW_URL_PREFIX = "?url=";
 
 /**
+ * Starts the query of Detour's own redirects to the Gate (after a Follow-up, or the end-of-window
+ * fallback), which are not Gate hits. DNR redirects always start with `?url=`, so a target URL
+ * cannot carry it.
+ */
+const DETOUR_REDIRECT_PREFIX = "?from=detour&url=";
+
+/** The Gate's address for a redirect Detour makes itself, with `targetUrl` encoded. */
+export function buildDetourRedirectSearch(targetUrl: string): string {
+  return `${DETOUR_REDIRECT_PREFIX}${encodeURIComponent(targetUrl)}`;
+}
+
+/** True when the Gate was opened by Detour's own redirect rather than by the user's visit. */
+export function isDetourRedirect(search: string): boolean {
+  return search.startsWith(DETOUR_REDIRECT_PREFIX);
+}
+
+/**
  * Extracts and validates the intercepted destination from `blocked.html?url=...`.
  *
  * DNR `regexSubstitution` injects the matched URL verbatim without percent-encoding, so a target

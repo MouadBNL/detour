@@ -186,6 +186,7 @@ export async function grantDomainAccess(
         minutes: input.durationMinutes,
         reason,
         decision: "grant",
+        ...(input.gateHitId === undefined ? {} : { gateHitId: input.gateHitId }),
       }),
       newEvent(clock, {
         ...scoped,

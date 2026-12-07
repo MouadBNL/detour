@@ -6,6 +6,7 @@ import type {
   HistoryDay,
   RequestHistoryEntry,
   SettingChangeHistoryEntry,
+  GateHitHistoryEntry,
 } from "../../lib/history.ts";
 import type { ExtensionMessage, ExtensionResponse } from "../../lib/messages.ts";
 import { HistoryApp } from "./history-app.tsx";
@@ -27,6 +28,7 @@ function requestEntry(overrides: Partial<RequestHistoryEntry> = {}): RequestHist
     reason: "check one thing",
     minutes: 5,
     decision: "grant",
+    gateHitAtMs: null,
     // 10:00 in Paris.
     atMs: Date.UTC(2026, 2, 14, 9, 0),
     timeZone: "Europe/Paris",
@@ -51,6 +53,10 @@ function settingEntry(
     atMs,
     timeZone: "Europe/Paris",
   };
+}
+
+function gateHitEntry(site: string, atMs: number): GateHitHistoryEntry {
+  return { kind: "gate_hit", id: `hit-${String(atMs)}`, site, atMs, timeZone: "Europe/Paris" };
 }
 
 /** `hour`:00 on March 14, 2026 in Paris (UTC+1). */
@@ -193,6 +199,30 @@ describe("HistoryApp", () => {
       "Paused Detour2:00 PM",
       "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM",
       "Started guarding news.org9:00 AM",
+    ]);
+  });
+
+  it("shows Gate hits no Request followed as entries between rows", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(
+      historyReply([
+        {
+          day: "2026-03-14",
+          entries: [
+            gateHitEntry("news.org", parisTime(16)),
+            requestEntry(),
+            gateHitEntry("example.com", parisTime(9)),
+          ],
+        },
+      ]),
+    );
+
+    renderHistory();
+
+    const day = await screen.findByRole("region", { name: "Saturday, March 14, 2026" });
+    expect(rowTexts(day)).toEqual([
+      "Walked away from news.org4:00 PM",
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM",
+      "Walked away from example.com9:00 AM",
     ]);
   });
 

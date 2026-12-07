@@ -97,6 +97,12 @@ export function makeRequest(
   return request({ type: "grant_access", ...input }, "grant_installed");
 }
 
+/** Asks the background worker to record a Gate hit on `domain` and returns its ID. */
+export async function requestGateHit(domain: string): Promise<Result<string, ExtensionApiError>> {
+  const reply = await request({ type: "record_gate_hit", domain }, "gate_hit_recorded");
+  return reply.ok ? ok(reply.value.gateHitId) : reply;
+}
+
 /** Sentences for failures that carry no message of their own. */
 const API_ERROR_SENTENCES: Record<
   Exclude<ExtensionApiError["type"], "background_error">,
