@@ -19,9 +19,19 @@ export function PopupApp() {
           <Shield className="size-4 text-accent" aria-hidden="true" />
           <h1 className="text-lg font-semibold">Detour</h1>
         </div>
-        {status ? (
-          <span className="text-xs text-fg-subtle">{status.dynamicRuleCount} rules</span>
-        ) : null}
+        <div className="flex items-center gap-3">
+          {status ? (
+            <span className="text-xs text-fg-subtle">{status.dynamicRuleCount} rules</span>
+          ) : null}
+          <a
+            href="/history-page.html"
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs font-medium text-accent underline-offset-2 hover:underline"
+          >
+            History
+          </a>
+        </div>
       </header>
       {view.database === "unavailable" ? (
         <p role="alert" className="rounded-lg border border-line bg-surface p-3 text-sm text-fg">

@@ -1,0 +1,208 @@
+import { err, ok } from "@detour/result";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type {
+  HistoryDay,
+  RequestHistoryEntry,
+  SettingChangeHistoryEntry,
+} from "../../lib/history.ts";
+import type { ExtensionMessage, ExtensionResponse } from "../../lib/messages.ts";
+import { HistoryApp } from "./history-app.tsx";
+
+const mocks = vi.hoisted(() => ({
+  sendMessage: vi.fn<(message: ExtensionMessage) => Promise<unknown>>(),
+}));
+
+vi.mock("../../lib/runtime.adapter.ts", () => ({
+  sendExtensionMessage: (message: ExtensionMessage) => mocks.sendMessage(message),
+}));
+
+function requestEntry(overrides: Partial<RequestHistoryEntry> = {}): RequestHistoryEntry {
+  return {
+    kind: "request",
+    id: "event-1",
+    requestId: "request-1",
+    site: "example.com",
+    reason: "check one thing",
+    minutes: 5,
+    decision: "grant",
+    // 10:00 in Paris.
+    atMs: Date.UTC(2026, 2, 14, 9, 0),
+    timeZone: "Europe/Paris",
+    openedAtMs: Date.UTC(2026, 2, 14, 9, 0),
+    open: false,
+    extraTimeMinutes: null,
+    endedEarly: false,
+    ...overrides,
+  };
+}
+
+function settingEntry(
+  change: SettingChangeHistoryEntry["change"],
+  site: string | null,
+  atMs: number,
+): SettingChangeHistoryEntry {
+  return {
+    kind: "setting_change",
+    id: `${change}-${String(atMs)}`,
+    change,
+    site,
+    atMs,
+    timeZone: "Europe/Paris",
+  };
+}
+
+/** `hour`:00 on March 14, 2026 in Paris (UTC+1). */
+function parisTime(hour: number) {
+  return Date.UTC(2026, 2, 14, hour - 1, 0);
+}
+
+function historyReply(days: readonly HistoryDay[]) {
+  const response: ExtensionResponse = { ok: true, type: "history", days };
+  return ok(response);
+}
+
+function renderHistory() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <HistoryApp />
+    </QueryClientProvider>,
+  );
+}
+
+function rowTexts(day: HTMLElement) {
+  return within(day)
+    .getAllByRole("listitem")
+    .map((item) => item.textContent);
+}
+
+describe("HistoryApp", () => {
+  beforeEach(() => {
+    mocks.sendMessage.mockReset();
+  });
+
+  it("explains that there is nothing yet on a fresh install", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(historyReply([]));
+
+    renderHistory();
+
+    expect(
+      await screen.findByText(
+        "Nothing here yet. Your Requests and setting changes will show up here, day by day.",
+      ),
+    ).toBeTruthy();
+    expect(mocks.sendMessage).toHaveBeenCalledWith({ type: "list_history" });
+  });
+
+  it("shows each day with its Request rows, newest first", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(
+      historyReply([
+        {
+          day: "2026-03-15",
+          entries: [
+            requestEntry({
+              id: "event-2",
+              site: "news.org",
+              reason: "headlines",
+              minutes: 15,
+              // 08:30 in Paris.
+              atMs: Date.UTC(2026, 2, 15, 7, 30),
+              openedAtMs: Date.UTC(2026, 2, 15, 7, 30),
+            }),
+          ],
+        },
+        { day: "2026-03-14", entries: [requestEntry()] },
+      ]),
+    );
+
+    renderHistory();
+
+    const days = await screen.findAllByRole("region");
+    expect(days.map((day) => within(day).getByRole("heading").textContent)).toEqual([
+      "Sunday, March 15, 2026",
+      "Saturday, March 14, 2026",
+    ]);
+    const sunday = screen.getByRole("region", { name: "Sunday, March 15, 2026" });
+    expect(within(sunday).getByText("news.org")).toBeTruthy();
+    expect(within(sunday).getByText("headlines")).toBeTruthy();
+    const saturday = screen.getByRole("region", { name: "Saturday, March 14, 2026" });
+    expect(rowTexts(saturday)).toEqual([
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM",
+    ]);
+  });
+
+  it("shows a Request whose Access window is still open as open", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(
+      historyReply([{ day: "2026-03-14", entries: [requestEntry({ open: true })] }]),
+    );
+
+    renderHistory();
+
+    const day = await screen.findByRole("region", { name: "Saturday, March 14, 2026" });
+    expect(rowTexts(day)).toEqual([
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Open now",
+    ]);
+  });
+
+  it("shows Extra time and an Access window that ended early", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(
+      historyReply([
+        {
+          day: "2026-03-14",
+          entries: [
+            requestEntry({ id: "early", requestId: "early", site: "news.org", endedEarly: true }),
+            requestEntry({ id: "extra", requestId: "extra", extraTimeMinutes: 2 }),
+          ],
+        },
+      ]),
+    );
+
+    renderHistory();
+
+    const day = await screen.findByRole("region", { name: "Saturday, March 14, 2026" });
+    expect(rowTexts(day)).toEqual([
+      "news.org10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Ended early",
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · +2 min Extra time",
+    ]);
+  });
+
+  it("lists setting changes among the Requests", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(
+      historyReply([
+        {
+          day: "2026-03-14",
+          entries: [
+            settingEntry("site_removed", "news.org", parisTime(18)),
+            settingEntry("resumed", null, parisTime(15)),
+            settingEntry("paused", null, parisTime(14)),
+            requestEntry(),
+            settingEntry("site_added", "news.org", parisTime(9)),
+          ],
+        },
+      ]),
+    );
+
+    renderHistory();
+
+    const day = await screen.findByRole("region", { name: "Saturday, March 14, 2026" });
+    expect(rowTexts(day)).toEqual([
+      "Stopped guarding news.org6:00 PM",
+      "Resumed Detour3:00 PM",
+      "Paused Detour2:00 PM",
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM",
+      "Started guarding news.org9:00 AM",
+    ]);
+  });
+
+  it("reports a load failure with the background worker's reason", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(err({ type: "runtime_failed", cause: "gone" }));
+
+    renderHistory();
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Could not load your history. Could not reach the Detour background worker.",
+    );
+  });
+});
