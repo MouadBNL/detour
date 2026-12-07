@@ -35,6 +35,7 @@ import {
 import { dropLegacyStorage, type LegacyStorageError } from "./legacy-storage.adapter.ts";
 import { getExtensionId, getExtensionOriginPrefix } from "./runtime.adapter.ts";
 import { redirectTab } from "./tabs-scripting.adapter.ts";
+import { recordFollowUp } from "./window-end.ts";
 
 type Sender = Browser.runtime.MessageSender;
 
@@ -140,18 +141,24 @@ async function addExtraTime(ctx: StepContext, sender: Sender): Promise<Extension
   }));
 }
 
-/** Sends the tab the end-of-window dialog was answered in to the Gate. */
-async function submitFollowUp(followUp: FollowUp, sender: Sender): Promise<ExtensionResponse> {
+/** Records the Follow-up on the window that ended on the sender tab's site, then gates the tab. */
+async function submitFollowUp(
+  ctx: StepContext,
+  followUp: FollowUp,
+  sender: Sender,
+): Promise<ExtensionResponse> {
   const senderHost = extractWebHostname(sender.tab?.url);
   if (senderHost === null || typeof sender.tab?.id !== "number" || !sender.tab.url) {
     return MISSING_TAB;
   }
+  const recorded = await recordFollowUp(ctx, senderHost, followUp);
+  if (!recorded.ok) return formatError(recorded.error);
   const redirected = await redirectTab(
     sender.tab.id,
     buildBlockedRedirectUrl(getBlockedPageUrl(), sender.tab.url),
   );
   if (!redirected.ok) return formatError(redirected.error);
-  return { ok: true, type: "follow_up_recorded", domain: senderHost, followUp };
+  return { ok: true, type: "follow_up_recorded", domain: recorded.value ?? senderHost, followUp };
 }
 
 /** The whole history at `clock`'s time, built from the event log, newest first. */
@@ -179,7 +186,7 @@ function dispatchWithDatabase(
   const ctx: StepContext = { db, clock };
   if (message.type === "get_expiry_context") return resolveExpiryContext(db, sender, clock);
   if (message.type === "take_extra_time") return addExtraTime(ctx, sender);
-  if (message.type === "submit_follow_up") return submitFollowUp(message.followUp, sender);
+  if (message.type === "submit_follow_up") return submitFollowUp(ctx, message.followUp, sender);
   if (message.type === "list_history") return listHistory(db, clock);
   if (message.type === "record_gate_hit") return gateHitReply(ctx, message.domain);
   return dispatchMutation(ctx, message);

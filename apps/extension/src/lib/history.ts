@@ -1,5 +1,6 @@
-import { collectAccessWindows, isOpen, type AccessWindow } from "./access-windows.ts";
+import { collectAccessWindows, isOpen, type AccessWindow, type ExitHit } from "./access-windows.ts";
 import type { DetourEvent } from "./events.ts";
+import type { FollowUp } from "./follow-up.ts";
 
 /** Local hour at which a history day starts, as for the Daily limit (GLOSSARY.md). */
 const DAY_START_HOUR = 4;
@@ -32,6 +33,10 @@ export type RequestHistoryEntry = EntryBase & {
   readonly extraTimeMinutes: number | null;
   /** The window ended before its scheduled end because its site was removed. */
   readonly endedEarly: boolean;
+  /** Exit hits on the window, oldest first. */
+  readonly exitHits: readonly ExitHit[];
+  /** The user's Follow-up on the ended window, or null when they never answered. */
+  readonly followUp: FollowUp | null;
 };
 
 /** A guarded site added or removed, or Detour paused or resumed. */
@@ -85,6 +90,8 @@ function requestEntry(event: RequestEvent, sources: RowSources): RequestHistoryE
     open: window !== undefined && isOpen(window, sources.nowMs),
     extraTimeMinutes: window?.extraTimeMinutes ?? null,
     endedEarly: window?.earlyEnd === "site_removed",
+    exitHits: window?.exitHits ?? [],
+    followUp: window?.followUp ?? null,
   };
 }
 
@@ -105,6 +112,8 @@ function toEntry(event: DetourEvent, sources: RowSources): HistoryEntry | null {
     case "access_window_opened":
     case "extra_time":
     case "access_window_ended":
+    case "exit_hit":
+    case "follow_up":
       break;
   }
   return entry;
@@ -160,7 +169,7 @@ function groupByDay(entries: readonly HistoryEntry[]): readonly HistoryDay[] {
 
 /**
  * The user's history built from the event log at `nowMs`: one row per Request (with its Access
- * window's Extra time, early end and whether it is still open), one entry per
+ * window's Extra time, early end, Exit hits, Follow-up and whether it is still open), one entry per
  * setting change and one entry per Gate hit no Request followed, grouped into days,
  * newest day and newest entry first. Order of `events` does not matter.
  */
