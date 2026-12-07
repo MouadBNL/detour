@@ -1,3 +1,4 @@
+import { FOLLOW_UP_LABELS } from "../../lib/follow-up.ts";
 import type { RequestHistoryEntry, SettingChangeHistoryEntry } from "../../lib/history.ts";
 
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", {
@@ -24,7 +25,10 @@ const DECISION_LABELS: Record<RequestHistoryEntry["decision"], string> = {
   grant: "Granted",
 };
 
-/** The facts under a Request row: minutes, Decision, when the window opened and how it went. */
+/**
+ * The facts under a Request row: minutes, Decision, when the window opened and how it went,
+ * ending with the Follow-up, or "Unanswered" when a window that ran its course got none.
+ */
 export function describeRequestOutcome(entry: RequestHistoryEntry): string {
   const facts = [`${String(entry.minutes)} min`, DECISION_LABELS[entry.decision]];
   if (entry.openedAtMs !== null) {
@@ -34,6 +38,8 @@ export function describeRequestOutcome(entry: RequestHistoryEntry): string {
     facts.push(`+${String(entry.extraTimeMinutes)} min Extra time`);
   }
   if (entry.endedEarly) facts.push("Ended early");
+  if (entry.followUp !== null) facts.push(FOLLOW_UP_LABELS[entry.followUp]);
+  else if (!entry.endedEarly) facts.push("Unanswered");
   return facts.join(" · ");
 }
 

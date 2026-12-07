@@ -15,12 +15,12 @@ import {
   takeExtraTime,
 } from "./guard-mutations.ts";
 import { extractWebHostname } from "./guard-state.ts";
+import type { FollowUp } from "./follow-up.ts";
 import { buildHistory } from "./history.ts";
 import {
   parseExtensionMessage,
   type ExtensionMessage,
   type ExtensionResponse,
-  type FollowupVerdict,
 } from "./messages.ts";
 import {
   readExtensionStatus,
@@ -32,6 +32,7 @@ import {
 } from "./reconcile.ts";
 import { getExtensionId, getExtensionOriginPrefix } from "./runtime.adapter.ts";
 import { redirectTab } from "./tabs-scripting.adapter.ts";
+import { recordFollowUp } from "./window-end.ts";
 
 type Sender = Browser.runtime.MessageSender;
 
@@ -73,7 +74,8 @@ type PrivilegedMessage = Exclude<
       | "get_status"
       | "reconcile_now"
       | "get_expiry_context"
-      | "submit_followup"
+      | "take_extra_time"
+      | "submit_follow_up"
       | "list_history";
   }
 >;
@@ -122,30 +124,45 @@ async function resolveExpiryContext(
   return { ok: true, type: "expiry_context", context };
 }
 
-async function submitFollowup(
+const MISSING_TAB: ExtensionResponse = {
+  ok: false,
+  errorType: "invalid_sender",
+  message: "Missing tab URL for the end-of-window dialog.",
+};
+
+/** Adds the one-time Extra time to the window that ended on the sender tab's site. */
+async function addExtraTime(ctx: StepContext, sender: Sender): Promise<ExtensionResponse> {
+  const senderHost = extractWebHostname(sender.tab?.url);
+  if (senderHost === null) return MISSING_TAB;
+  const result = await takeExtraTime(ctx, senderHost);
+  return result.ok
+    ? {
+        ok: true,
+        type: "extra_time_added",
+        domain: result.value.extra.domain,
+        expiresAtMs: result.value.extra.expiresAtMs,
+      }
+    : formatError(result.error);
+}
+
+/** Records the Follow-up on the window that ended on the sender tab's site, then gates the tab. */
+async function submitFollowUp(
   ctx: StepContext,
-  verdict: FollowupVerdict,
+  followUp: FollowUp,
   sender: Sender,
 ): Promise<ExtensionResponse> {
   const senderHost = extractWebHostname(sender.tab?.url);
-  if (senderHost === null) {
-    return { ok: false, errorType: "invalid_sender", message: "Missing tab URL for follow-up." };
+  if (senderHost === null || typeof sender.tab?.id !== "number" || !sender.tab.url) {
+    return MISSING_TAB;
   }
-  if (verdict === "wrapup_2m") {
-    const result = await takeExtraTime(ctx, senderHost);
-    return result.ok
-      ? { ok: true, type: "followup_recorded", domain: result.value.extra.domain, verdict }
-      : formatError(result.error);
-  }
-  if (typeof sender.tab?.id !== "number" || typeof sender.tab.url !== "string") {
-    return { ok: false, errorType: "invalid_sender", message: "Missing tab URL for follow-up." };
-  }
+  const recorded = await recordFollowUp(ctx, senderHost, followUp);
+  if (!recorded.ok) return formatError(recorded.error);
   const redirected = await redirectTab(
     sender.tab.id,
     buildBlockedRedirectUrl(getBlockedPageUrl(), sender.tab.url),
   );
   if (!redirected.ok) return formatError(redirected.error);
-  return { ok: true, type: "followup_recorded", domain: senderHost, verdict };
+  return { ok: true, type: "follow_up_recorded", domain: recorded.value ?? senderHost, followUp };
 }
 
 /** The whole history, built from the event log, newest first. */
@@ -164,13 +181,16 @@ function dispatchWithDatabase(
 ): Promise<ExtensionResponse> {
   const ctx: StepContext = { db, clock };
   if (message.type === "get_expiry_context") return resolveExpiryContext(db, sender, clock);
-  if (message.type === "submit_followup") return submitFollowup(ctx, message.verdict, sender);
+  if (message.type === "take_extra_time") return addExtraTime(ctx, sender);
+  if (message.type === "submit_follow_up") return submitFollowUp(ctx, message.followUp, sender);
   if (message.type === "list_history") return listHistory(db);
   return dispatchMutation(ctx, message);
 }
 
 function isAuthorized(message: ExtensionMessage, sender: Sender): boolean {
-  return message.type === "get_expiry_context" || message.type === "submit_followup"
+  return message.type === "get_expiry_context" ||
+    message.type === "take_extra_time" ||
+    message.type === "submit_follow_up"
     ? isTrustedOrTabSender(sender)
     : isTrustedExtensionSender(sender);
 }

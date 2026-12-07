@@ -22,9 +22,16 @@ const context = (overrides: Partial<EndedAccessWindow> = {}): EndedAccessWindow 
 
 const recorded: Reply = ok({
   ok: true,
-  type: "followup_recorded",
+  type: "follow_up_recorded",
   domain: "news.example",
-  verdict: "worth_it",
+  followUp: "got_what_i_came_for",
+});
+
+const extraTimeAdded: Reply = ok({
+  ok: true,
+  type: "extra_time_added",
+  domain: "news.example",
+  expiresAtMs: 121_000,
 });
 
 function buttons(shadow: ShadowRoot): HTMLButtonElement[] {
@@ -88,15 +95,30 @@ describe("mountExpiryOverlay", () => {
     unmount();
   });
 
-  it("sends the verdict without a domain, then removes the overlay and restores focus", async () => {
+  it("sends the Follow-up without a domain, then removes the overlay and restores focus", async () => {
     const send = vi.fn<(message: ExtensionMessage) => Promise<Reply>>().mockResolvedValue(recorded);
     const { host, shadow } = mountExpiryOverlay(context(), send);
 
     button(shadow, /Got what I came for/).click();
     await vi.waitFor(() => expect(host.isConnected).toBe(false));
 
-    expect(send).toHaveBeenCalledExactlyOnceWith({ type: "submit_followup", verdict: "worth_it" });
+    expect(send).toHaveBeenCalledExactlyOnceWith({
+      type: "submit_follow_up",
+      followUp: "got_what_i_came_for",
+    });
     expect(document.activeElement).toBe(pageInput);
+  });
+
+  it("takes Extra time through its own message, then removes the overlay", async () => {
+    const send = vi
+      .fn<(message: ExtensionMessage) => Promise<Reply>>()
+      .mockResolvedValue(extraTimeAdded);
+    const { host, shadow } = mountExpiryOverlay(context(), send);
+
+    button(shadow, /2 more minutes/).click();
+    await vi.waitFor(() => expect(host.isConnected).toBe(false));
+
+    expect(send).toHaveBeenCalledExactlyOnceWith({ type: "take_extra_time" });
   });
 
   it("disables every button while a request is in flight", async () => {
@@ -134,11 +156,11 @@ describe("mountExpiryOverlay", () => {
     expect(document.activeElement).toBe(pageInput);
   });
 
-  it("disables wrap-up after wrapup_unavailable while keeping verdicts retryable", async () => {
+  it("disables wrap-up when Extra time is unavailable while keeping Follow-ups retryable", async () => {
     const send = vi
       .fn<(message: ExtensionMessage) => Promise<Reply>>()
       .mockResolvedValueOnce(
-        ok({ ok: false, errorType: "wrapup_unavailable", message: "already used" }),
+        ok({ ok: false, errorType: "extra_time_unavailable", message: "already used" }),
       )
       .mockResolvedValueOnce(recorded);
     const { host, shadow } = mountExpiryOverlay(context(), send);
@@ -152,7 +174,7 @@ describe("mountExpiryOverlay", () => {
 
     button(shadow, /Wasn't worth it/).click();
     await vi.waitFor(() => expect(host.isConnected).toBe(false));
-    expect(send).toHaveBeenLastCalledWith({ type: "submit_followup", verdict: "not_worth_it" });
+    expect(send).toHaveBeenLastCalledWith({ type: "submit_follow_up", followUp: "not_worth_it" });
   });
 
   it("shows a generic retry error for other background failures", async () => {
@@ -169,14 +191,15 @@ describe("mountExpiryOverlay", () => {
     unmount();
   });
 
-  it("disables the wrap-up button upfront when it was already used", () => {
+  it("asks only for the Follow-up once Extra time has been used", () => {
     const send = vi.fn<(message: ExtensionMessage) => Promise<Reply>>();
     const { shadow, unmount } = mountExpiryOverlay(context({ extraTimeAvailable: false }), send);
 
-    const wrapup = button(shadow, /Wrap-up already used/);
-    expect(wrapup.disabled).toBe(true);
-    wrapup.click();
-    expect(send).not.toHaveBeenCalled();
+    expect(buttons(shadow).map((candidate) => candidate.textContent)).toEqual([
+      "Got what I came for",
+      "Drifted",
+      "Wasn't worth it",
+    ]);
     unmount();
   });
 
@@ -193,7 +216,7 @@ describe("mountExpiryOverlay", () => {
     expect(shadow.activeElement).toBe(second);
     pressTab(second);
     expect(shadow.activeElement).toBe(third);
-    // The wrap-up button is disabled, so Tab wraps from the last enabled button to the first.
+    // There is no wrap-up button, so Tab wraps from the last Follow-up button to the first.
     pressTab(third);
     expect(shadow.activeElement).toBe(first);
     pressTab(first, true);

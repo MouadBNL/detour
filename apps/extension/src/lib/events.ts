@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Clock } from "./clock.ts";
+import { FOLLOW_UPS } from "./follow-up.ts";
 import { MAX_REASON_LENGTH } from "./form-schemas.ts";
 
 /** Bumped when an event's stored shape changes; readers reject versions they don't know. */
@@ -52,6 +53,23 @@ const accessWindowEndedEvent = z.object({
   early: z.boolean(),
 });
 
+/** How the end-of-window sweep stopped the user: the dialog, or a redirect to the Gate. */
+const EXIT_HIT_VIAS = ["dialog", "redirect"] as const;
+
+export type ExitHitVia = (typeof EXIT_HIT_VIAS)[number];
+
+const exitHitEvent = z.object({
+  ...requestScoped,
+  type: z.literal("exit_hit"),
+  via: z.enum(EXIT_HIT_VIAS),
+});
+
+const followUpEvent = z.object({
+  ...requestScoped,
+  type: z.literal("follow_up"),
+  followUp: z.enum(FOLLOW_UPS),
+});
+
 const settingChangedEvent = z.object({
   ...eventBase,
   type: z.literal("setting_changed"),
@@ -65,6 +83,8 @@ export const detourEventSchema = z.discriminatedUnion("type", [
   accessWindowOpenedEvent,
   extraTimeEvent,
   accessWindowEndedEvent,
+  exitHitEvent,
+  followUpEvent,
   settingChangedEvent,
 ]);
 

@@ -58,11 +58,7 @@ async function statusAt(background: TestBackground, nowMs: number) {
 }
 
 function takeExtraTime(background: TestBackground, url: string, nowMs: number) {
-  return background.handleMessage(
-    { type: "submit_followup", verdict: "wrapup_2m" },
-    contentSender(42, url),
-    at(nowMs),
-  );
+  return background.handleMessage({ type: "take_extra_time" }, contentSender(42, url), at(nowMs));
 }
 
 function expiryContext(background: TestBackground, url: string, nowMs: number) {
@@ -240,21 +236,21 @@ describe("Extra time", () => {
     const url = "https://sub.example.com/feed";
     expect(await takeExtraTime(background, url, 100_000)).toMatchObject({
       ok: false,
-      errorType: "wrapup_unavailable",
+      errorType: "extra_time_unavailable",
     });
     await background.reconcile(at(150_000));
 
     expect(await takeExtraTime(background, url, 160_000)).toEqual({
       ok: true,
-      type: "followup_recorded",
+      type: "extra_time_added",
       domain: "example.com",
-      verdict: "wrapup_2m",
+      expiresAtMs: 280_000,
     });
     expect(mockState.sessionRules).toHaveLength(1);
     expect(mockState.alarmWhenMs).toBe(280_000);
     expect(await takeExtraTime(background, "https://example.com/", 170_000)).toMatchObject({
       ok: false,
-      errorType: "wrapup_unavailable",
+      errorType: "extra_time_unavailable",
     });
 
     mockState.injectedTabIds = [];
@@ -271,10 +267,10 @@ describe("Extra time", () => {
       extraTimeAvailable: false,
     });
     expect(await takeExtraTime(background, url, 310_000)).toMatchObject({
-      errorType: "wrapup_unavailable",
+      errorType: "extra_time_unavailable",
     });
     expect(await takeExtraTime(background, "https://other.org/", 310_000)).toMatchObject({
-      errorType: "wrapup_unavailable",
+      errorType: "extra_time_unavailable",
     });
   });
 
@@ -304,8 +300,9 @@ describe("serialized operations and retries", () => {
 
     const requesting = request(background, 20_000, 5, "held");
     const reconciling = background.reconcile(at(21_000));
-    await new Promise((resolve) => setTimeout(resolve, 10));
     // The Request is parked in syncSessionRules; reconcile has not started its DNR sync.
+    await vi.waitFor(() => expect(vi.mocked(syncDynamicRules)).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 10));
     expect(vi.mocked(syncDynamicRules)).toHaveBeenCalledTimes(2);
 
     gate.resolve();
@@ -403,7 +400,7 @@ describe("removing a guarded site", () => {
     expect((await statusAt(background, 80_000)).state.accessWindows).toEqual([]);
     expect(mockState.sessionRules).toEqual([]);
     expect(await takeExtraTime(background, "https://example.com/", 2_000_000)).toMatchObject({
-      errorType: "wrapup_unavailable",
+      errorType: "extra_time_unavailable",
     });
     expect(await expiryContext(background, "https://example.com/", 2_000_000)).toMatchObject({
       context: null,
@@ -502,15 +499,15 @@ describe("message authorization", () => {
   it("derives the follow-up site from the sender tab and redirects it", async () => {
     const background = createTestBackground();
     const reply = await background.handleMessage(
-      { type: "submit_followup", domain: "evil.com", verdict: "drifted" },
+      { type: "submit_follow_up", domain: "evil.com", followUp: "drifted" },
       contentSender(7, "https://www.example.com/page"),
       at(1_000),
     );
     expect(reply).toEqual({
       ok: true,
-      type: "followup_recorded",
+      type: "follow_up_recorded",
       domain: "www.example.com",
-      verdict: "drifted",
+      followUp: "drifted",
     });
     expect(mockState.redirectedTabs).toEqual([
       {
@@ -525,14 +522,14 @@ describe("message authorization", () => {
     mockState.failRedirect = true;
     expect(
       await background.handleMessage(
-        { type: "submit_followup", verdict: "worth_it" },
+        { type: "submit_follow_up", followUp: "got_what_i_came_for" },
         contentSender(7, "https://example.com/"),
         at(1_000),
       ),
     ).toMatchObject({ ok: false, errorType: "tabs_scripting_failed" });
     expect(
       await background.handleMessage(
-        { type: "submit_followup", verdict: "worth_it" },
+        { type: "submit_follow_up", followUp: "got_what_i_came_for" },
         popup(),
         at(1_000),
       ),

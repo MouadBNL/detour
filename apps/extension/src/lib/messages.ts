@@ -1,4 +1,5 @@
 import type { EndedAccessWindow } from "./access-windows.ts";
+import { isFollowUp, type FollowUp } from "./follow-up.ts";
 import { MAX_REASON_LENGTH } from "./form-schemas.ts";
 import type { GuardState } from "./guard-view.ts";
 import type { HistoryDay } from "./history.ts";
@@ -8,8 +9,6 @@ const MAX_GRANT_MINUTES = 240;
 
 /** Whether the background could open its IndexedDB (not in Firefox permanent private browsing). */
 export type DatabaseStatus = "available" | "unavailable";
-
-export type FollowupVerdict = "worth_it" | "drifted" | "not_worth_it" | "wrapup_2m";
 
 export type ExpiredTabAction = "overlay" | "redirect";
 
@@ -42,7 +41,8 @@ export type ExtensionMessage =
     }
   | { readonly type: "reconcile_now"; readonly expiredAction?: ExpiredTabAction }
   | { readonly type: "get_expiry_context" }
-  | { readonly type: "submit_followup"; readonly verdict: FollowupVerdict }
+  | { readonly type: "take_extra_time" }
+  | { readonly type: "submit_follow_up"; readonly followUp: FollowUp }
   | { readonly type: "list_history" };
 
 export type ExtensionResponse =
@@ -61,21 +61,21 @@ export type ExtensionResponse =
     }
   | {
       readonly ok: true;
-      readonly type: "followup_recorded";
+      readonly type: "extra_time_added";
       readonly domain: string;
-      readonly verdict: FollowupVerdict;
+      readonly expiresAtMs: number;
+    }
+  | {
+      readonly ok: true;
+      readonly type: "follow_up_recorded";
+      readonly domain: string;
+      readonly followUp: FollowUp;
     }
   | { readonly ok: true; readonly type: "history"; readonly days: readonly HistoryDay[] }
   | { readonly ok: false; readonly errorType: string; readonly message: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
-}
-
-function isFollowupVerdict(value: unknown): value is FollowupVerdict {
-  return (
-    value === "worth_it" || value === "drifted" || value === "not_worth_it" || value === "wrapup_2m"
-  );
 }
 
 /** True when `minutes` is a finite pass length between 1 and `MAX_GRANT_MINUTES`. */
@@ -122,9 +122,11 @@ export function parseExtensionMessage(raw: unknown): ExtensionMessage | null {
     }
     case "get_expiry_context":
       return { type: "get_expiry_context" };
-    case "submit_followup": {
-      const verdict = raw["verdict"];
-      return isFollowupVerdict(verdict) ? { type: "submit_followup", verdict } : null;
+    case "take_extra_time":
+      return { type: "take_extra_time" };
+    case "submit_follow_up": {
+      const followUp = raw["followUp"];
+      return isFollowUp(followUp) ? { type: "submit_follow_up", followUp } : null;
     }
     case "list_history":
       return { type: "list_history" };

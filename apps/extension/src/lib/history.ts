@@ -1,4 +1,5 @@
-import type { DetourEvent } from "./events.ts";
+import type { DetourEvent, ExitHitVia } from "./events.ts";
+import type { FollowUp } from "./follow-up.ts";
 
 /** Local hour at which a history day starts, as for the Daily limit (GLOSSARY.md). */
 const DAY_START_HOUR = 4;
@@ -13,6 +14,9 @@ type EntryBase = {
   readonly timeZone: string;
 };
 
+/** The end of the window (or its Extra time) found the user on the site. */
+export type ExitHitFact = { readonly atMs: number; readonly via: ExitHitVia };
+
 /** One Request and what became of its Access window. */
 export type RequestHistoryEntry = EntryBase & {
   readonly kind: "request";
@@ -26,6 +30,10 @@ export type RequestHistoryEntry = EntryBase & {
   /** Minutes of Extra time added to the window, or null when none was taken. */
   readonly extraTimeMinutes: number | null;
   readonly endedEarly: boolean;
+  /** Exit hits on the window, oldest first. */
+  readonly exitHits: readonly ExitHitFact[];
+  /** The user's Follow-up on the ended window, or null when they never answered. */
+  readonly followUp: FollowUp | null;
 };
 
 /** A guarded site added or removed, or Detour paused or resumed. */
@@ -51,12 +59,20 @@ type WindowFacts = {
   openedAtMs: number | null;
   extraTimeMinutes: number | null;
   endedEarly: boolean;
+  exitHits: ExitHitFact[];
+  followUp: FollowUp | null;
 };
 
 function factsFor(facts: Map<string, WindowFacts>, requestId: string): WindowFacts {
   const existing = facts.get(requestId);
   if (existing) return existing;
-  const created: WindowFacts = { openedAtMs: null, extraTimeMinutes: null, endedEarly: false };
+  const created: WindowFacts = {
+    openedAtMs: null,
+    extraTimeMinutes: null,
+    endedEarly: false,
+    exitHits: [],
+    followUp: null,
+  };
   facts.set(requestId, created);
   return created;
 }
@@ -73,6 +89,12 @@ function foldWindowEvent(facts: Map<string, WindowFacts>, event: DetourEvent): v
     }
     case "access_window_ended":
       factsFor(facts, event.requestId).endedEarly ||= event.early;
+      break;
+    case "exit_hit":
+      factsFor(facts, event.requestId).exitHits.push({ atMs: event.atMs, via: event.via });
+      break;
+    case "follow_up":
+      factsFor(facts, event.requestId).followUp = event.followUp;
       break;
     case "request":
     case "setting_changed":
@@ -97,6 +119,8 @@ function toEntry(event: DetourEvent): MutableRequestEntry | SettingChangeHistory
         openedAtMs: null,
         extraTimeMinutes: null,
         endedEarly: false,
+        exitHits: [],
+        followUp: null,
       };
       break;
     case "setting_changed":
@@ -105,6 +129,8 @@ function toEntry(event: DetourEvent): MutableRequestEntry | SettingChangeHistory
     case "access_window_opened":
     case "extra_time":
     case "access_window_ended":
+    case "exit_hit":
+    case "follow_up":
       break;
   }
   return entry;
@@ -160,7 +186,7 @@ function groupByDay(entries: readonly HistoryEntry[]): readonly HistoryDay[] {
 
 /**
  * The user's history built from the event log: one row per Request (with its Access window's
- * Extra time and early end) and one entry per setting change, grouped into days, newest day and
+ * Extra time, early end, Exit hits and Follow-up) and one entry per setting change, grouped into days, newest day and
  * newest entry first. Order of `events` does not matter.
  */
 export function buildHistory(events: readonly DetourEvent[]): readonly HistoryDay[] {
@@ -174,7 +200,11 @@ export function buildHistory(events: readonly DetourEvent[]): readonly HistoryDa
   for (const entry of entries) {
     if (entry.kind !== "request") continue;
     const window = facts.get(entry.requestId);
-    if (window) Object.assign(entry, window);
+    if (window) {
+      Object.assign(entry, window, {
+        exitHits: window.exitHits.toSorted((a, b) => a.atMs - b.atMs),
+      });
+    }
   }
   return groupByDay(entries.toSorted((a, b) => b.atMs - a.atMs));
 }

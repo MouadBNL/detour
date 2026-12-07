@@ -188,7 +188,7 @@ export async function takeExtraTime(
     const site = findMatchingGuardedSite(senderHost, records.settings.guardedSites);
     const window = site ? latestWindowFor(collectAccessWindows(records.events), site.domain) : null;
     if (!site || !window || !canTakeExtraTime(window, clock.nowMs)) {
-      return err({ type: "wrapup_unavailable", domain: senderHost });
+      return err({ type: "extra_time_unavailable", domain: senderHost });
     }
     const extraTime = newEvent(clock, {
       type: "extra_time",

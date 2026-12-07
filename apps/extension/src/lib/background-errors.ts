@@ -31,8 +31,8 @@ function describeError(error: ReconcileError): string {
     case "site_not_guarded":
       message = `${error.domain} is not on your guarded list.`;
       break;
-    case "wrapup_unavailable":
-      message = `No wrap-up available for ${error.domain}.`;
+    case "extra_time_unavailable":
+      message = `No Extra time available for ${error.domain}.`;
       break;
     case "invalid_duration":
       message = "Pass length must be between 1 and 240 minutes.";

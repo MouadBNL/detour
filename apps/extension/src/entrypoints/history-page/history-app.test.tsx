@@ -33,6 +33,8 @@ function requestEntry(overrides: Partial<RequestHistoryEntry> = {}): RequestHist
     openedAtMs: Date.UTC(2026, 2, 14, 9, 0),
     extraTimeMinutes: null,
     endedEarly: false,
+    exitHits: [],
+    followUp: null,
     ...overrides,
   };
 }
@@ -128,7 +130,33 @@ describe("HistoryApp", () => {
     expect(within(sunday).getByText("headlines")).toBeTruthy();
     const saturday = screen.getByRole("region", { name: "Saturday, March 14, 2026" });
     expect(rowTexts(saturday)).toEqual([
-      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM",
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Unanswered",
+    ]);
+  });
+
+  it("shows each Request's Follow-up, or that it went unanswered", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(
+      historyReply([
+        {
+          day: "2026-03-14",
+          entries: [
+            requestEntry({ id: "unanswered", requestId: "unanswered" }),
+            requestEntry({ id: "got", requestId: "got", followUp: "got_what_i_came_for" }),
+            requestEntry({ id: "drifted", requestId: "drifted", followUp: "drifted" }),
+            requestEntry({ id: "not", requestId: "not", followUp: "not_worth_it" }),
+          ],
+        },
+      ]),
+    );
+
+    renderHistory();
+
+    const day = await screen.findByRole("region", { name: "Saturday, March 14, 2026" });
+    expect(rowTexts(day)).toEqual([
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Unanswered",
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Got what I came for",
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Drifted",
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Wasn't worth it",
     ]);
   });
 
@@ -139,7 +167,12 @@ describe("HistoryApp", () => {
           day: "2026-03-14",
           entries: [
             requestEntry({ id: "early", requestId: "early", site: "news.org", endedEarly: true }),
-            requestEntry({ id: "extra", requestId: "extra", extraTimeMinutes: 2 }),
+            requestEntry({
+              id: "extra",
+              requestId: "extra",
+              extraTimeMinutes: 2,
+              followUp: "drifted",
+            }),
           ],
         },
       ]),
@@ -150,7 +183,7 @@ describe("HistoryApp", () => {
     const day = await screen.findByRole("region", { name: "Saturday, March 14, 2026" });
     expect(rowTexts(day)).toEqual([
       "news.org10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Ended early",
-      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · +2 min Extra time",
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · +2 min Extra time · Drifted",
     ]);
   });
 
@@ -163,7 +196,7 @@ describe("HistoryApp", () => {
             settingEntry("site_removed", "news.org", parisTime(18)),
             settingEntry("resumed", null, parisTime(15)),
             settingEntry("paused", null, parisTime(14)),
-            requestEntry(),
+            requestEntry({ followUp: "got_what_i_came_for" }),
             settingEntry("site_added", "news.org", parisTime(9)),
           ],
         },
@@ -177,7 +210,7 @@ describe("HistoryApp", () => {
       "Stopped guarding news.org6:00 PM",
       "Resumed Detour3:00 PM",
       "Paused Detour2:00 PM",
-      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM",
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Got what I came for",
       "Started guarding news.org9:00 AM",
     ]);
   });

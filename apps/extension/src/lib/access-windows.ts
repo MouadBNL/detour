@@ -80,6 +80,9 @@ function foldEvent(drafts: Map<string, Draft>, event: DetourEvent): void {
       draft.endedEarly ||= event.early;
       draft.recordedEndMs = Math.max(draft.recordedEndMs ?? 0, event.endedAtMs);
       break;
+    case "exit_hit":
+    case "follow_up":
+      break;
   }
 }
 

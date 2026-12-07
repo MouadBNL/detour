@@ -1,5 +1,10 @@
 import { ok, type Result } from "@detour/result";
-import { collectAccessWindows, windowsToEnd } from "./access-windows.ts";
+import {
+  collectAccessWindows,
+  latestWindowFor,
+  windowsToEnd,
+  type AccessWindow,
+} from "./access-windows.ts";
 import { getReconcileAlarmWhenMs, syncReconcileAlarm, type AlarmError } from "./alarms.adapter.ts";
 import type { Clock } from "./clock.ts";
 import {
@@ -19,8 +24,8 @@ import {
   syncSessionRules,
   type DnrError,
 } from "./dnr.adapter.ts";
-import { newEvent } from "./events.ts";
-import { computePendingSweep, sweepTabsForDomains } from "./expiry-sweep.ts";
+import { newEvent, type DetourEvent } from "./events.ts";
+import { computePendingSweep, sweepTabsForDomains, type SweptDomain } from "./expiry-sweep.ts";
 import type { DomainError } from "./guard-state.ts";
 import {
   deriveGuardState,
@@ -40,7 +45,7 @@ export type ReconcileError =
   | TabsScriptingError
   | DomainError
   | { readonly type: "site_not_guarded"; readonly domain: string }
-  | { readonly type: "wrapup_unavailable"; readonly domain: string }
+  | { readonly type: "extra_time_unavailable"; readonly domain: string }
   | { readonly type: "invalid_duration"; readonly durationMinutes: number }
   | { readonly type: "reason_too_long"; readonly maxLength: number };
 
@@ -112,20 +117,36 @@ function alarmTarget(state: GuardState, nowMs: number): number | null {
   return end === null ? retryAt : Math.min(end, retryAt);
 }
 
+/** One Exit hit on the latest window of each swept site: the user was still on it. */
+function exitHits(
+  ctx: StepContext,
+  windows: readonly AccessWindow[],
+  swept: readonly SweptDomain[],
+): readonly DetourEvent[] {
+  return swept.flatMap(({ domain, via }) => {
+    const window = latestWindowFor(windows, domain);
+    if (window === null) return [];
+    return [
+      newEvent(ctx.clock, { type: "exit_hit", site: domain, requestId: window.requestId, via }),
+    ];
+  });
+}
+
 async function sweepPending(
   ctx: StepContext,
   state: GuardState,
+  windows: readonly AccessWindow[],
 ): Promise<
   Result<{ readonly state: GuardState; readonly sweptTabIds: readonly number[] }, ReconcileError>
 > {
   const action = ctx.options?.expiredAction ?? "overlay";
   const swept = await sweepTabsForDomains(state.pendingSweepDomains, getBlockedPageUrl(), action);
   if (!swept.ok) return swept;
-  const { failedDomains, sweptTabIds } = swept.value;
+  const { failedDomains, sweptTabIds, sweptDomains } = swept.value;
   if (failedDomains.length === state.pendingSweepDomains.length) return ok({ state, sweptTabIds });
   const persisted = await commitChange(ctx.db, {
     settings: { pendingTabSweeps: failedDomains },
-    events: [],
+    events: exitHits(ctx, windows, sweptDomains),
   });
   if (!persisted.ok) return persisted;
   return ok({ state: { ...state, pendingSweepDomains: failedDomains }, sweptTabIds });
@@ -137,11 +158,11 @@ async function sweepPending(
  */
 async function applyGuardState(
   ctx: StepContext,
-  committed: GuardState,
+  committed: { readonly state: GuardState; readonly windows: readonly AccessWindow[] },
   expiredDomains: readonly string[],
 ): Promise<Result<ReconcileResult, ReconcileError>> {
   const { nowMs } = ctx.clock;
-  const projection = projectDnrRules(committed, getBlockedPageUrl(), nowMs);
+  const projection = projectDnrRules(committed.state, getBlockedPageUrl(), nowMs);
   const dynamicRuleCount = await syncDynamicRules(projection.dynamicRules);
   if (!dynamicRuleCount.ok) {
     await scheduleRetry(nowMs);
@@ -152,7 +173,7 @@ async function applyGuardState(
     await scheduleRetry(nowMs);
     return sessionRuleCount;
   }
-  const swept = await sweepPending(ctx, committed);
+  const swept = await sweepPending(ctx, committed.state, committed.windows);
   if (!swept.ok) {
     await scheduleRetry(nowMs);
     return swept;
@@ -196,8 +217,15 @@ export async function commitGuardStep<X>(
     events: [...step.value.change.events, ...ending.change.events],
   });
   if (!committed.ok) return committed;
-  const state = deriveGuardState(applyChange(changed, ending.change), ctx.clock.nowMs);
-  const applied = await applyGuardState(ctx, state, ending.endedDomains);
+  const records = applyChange(changed, ending.change);
+  const applied = await applyGuardState(
+    ctx,
+    {
+      state: deriveGuardState(records, ctx.clock.nowMs),
+      windows: collectAccessWindows(records.events),
+    },
+    ending.endedDomains,
+  );
   if (!applied.ok) return applied;
   return ok({ ...applied.value, extra: step.value.extra });
 }

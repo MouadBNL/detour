@@ -118,7 +118,7 @@ describe("list history", () => {
     await makeRequest(background, at(start), { minutes: 2, reason: "one recipe" });
     await background.reconcile(at(start + 3 * MINUTE));
     await background.handleMessage(
-      { type: "submit_followup", verdict: "wrapup_2m" },
+      { type: "take_extra_time" },
       contentSender(42, "https://example.com/recipes"),
       at(start + 3 * MINUTE),
     );
