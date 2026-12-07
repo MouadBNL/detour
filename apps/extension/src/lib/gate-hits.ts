@@ -1,8 +1,9 @@
 import { err, ok, type Result } from "@detour/result";
-import { commitChange, readGuardRecords } from "./db.adapter.ts";
+import { commitChange, readGuardRecords, type DbError } from "./db.adapter.ts";
 import { newEvent } from "./events.ts";
-import { findMatchingGuardedSite, normalizeDomain } from "./guard-state.ts";
-import type { ReconcileError, StepContext } from "./reconcile.ts";
+import { findMatchingGuardedSite, normalizeDomain, type DomainError } from "./guard-state.ts";
+import type { SiteNotGuardedError } from "./background-errors.ts";
+import type { StepContext } from "./reconcile.ts";
 
 /**
  * Records a Gate hit on the guarded site covering `rawDomain` and returns its ID, which the Gate
@@ -11,7 +12,7 @@ import type { ReconcileError, StepContext } from "./reconcile.ts";
 export async function recordGateHit(
   ctx: StepContext,
   rawDomain: string,
-): Promise<Result<string, ReconcileError>> {
+): Promise<Result<string, DbError | DomainError | SiteNotGuardedError>> {
   const host = normalizeDomain(rawDomain);
   if (!host.ok) return host;
   const records = await readGuardRecords(ctx.db);

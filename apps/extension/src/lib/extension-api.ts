@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "@detour/result";
 import { queryOptions } from "@tanstack/react-query";
+import type { BackgroundErrorType } from "./background-errors.ts";
 import type { HistoryDay } from "./history.ts";
 import type {
   ExtensionMessage,
@@ -17,7 +18,11 @@ type ReplyOf<K extends SuccessReplyType> = Extract<SuccessReply, { readonly type
 /** Why a runtime message to the background worker did not produce the expected reply. */
 export type ExtensionApiError =
   | { readonly type: "runtime_failed"; readonly cause: unknown }
-  | { readonly type: "background_error"; readonly errorType: string; readonly message: string }
+  | {
+      readonly type: "background_error";
+      readonly errorType: BackgroundErrorType;
+      readonly message: string;
+    }
   | {
       readonly type: "unexpected_reply";
       readonly expected: SuccessReplyType;

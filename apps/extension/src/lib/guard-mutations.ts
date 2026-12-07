@@ -9,7 +9,18 @@ import {
 import type { Clock } from "./clock.ts";
 import { newEvent, type DetourEvent, type WindowEndCause } from "./events.ts";
 import { MAX_REASON_LENGTH } from "./form-schemas.ts";
-import { findMatchingGuardedSite, hostnameMatchesDomain, normalizeDomain } from "./guard-state.ts";
+import type {
+  ExtraTimeUnavailableError,
+  InvalidDurationError,
+  ReasonTooLongError,
+  SiteNotGuardedError,
+} from "./background-errors.ts";
+import {
+  findMatchingGuardedSite,
+  hostnameMatchesDomain,
+  normalizeDomain,
+  type DomainError,
+} from "./guard-state.ts";
 import { isValidGrantDuration, type RequestInput } from "./messages.ts";
 import { removeDomainPermission } from "./permissions.adapter.ts";
 import {
@@ -22,6 +33,14 @@ import {
 
 /** The one-time Extra time ("wrap-up" in the UI). */
 const EXTRA_TIME_MINUTES = 2;
+
+/** Why a Request opened no Access window. */
+type RequestError =
+  | ReconcileError
+  | DomainError
+  | SiteNotGuardedError
+  | InvalidDurationError
+  | ReasonTooLongError;
 
 type AccessResult = ReconcileResult & {
   readonly extra: { readonly domain: string; readonly expiresAtMs: number };
@@ -69,7 +88,7 @@ export function setPausedState(
 export async function addGuardedSite(
   ctx: StepContext,
   rawDomain: string,
-): Promise<Result<ReconcileResult, ReconcileError>> {
+): Promise<Result<ReconcileResult, ReconcileError | DomainError>> {
   const normalized = normalizeDomain(rawDomain);
   if (!normalized.ok) return normalized;
   const domain = normalized.value;
@@ -95,7 +114,7 @@ export async function addGuardedSite(
 export async function removeGuardedSite(
   ctx: StepContext,
   rawDomain: string,
-): Promise<Result<ReconcileResult, ReconcileError>> {
+): Promise<Result<ReconcileResult, ReconcileError | DomainError>> {
   const normalized = normalizeDomain(rawDomain);
   if (!normalized.ok) return normalized;
   const domain = normalized.value;
@@ -141,7 +160,7 @@ export async function removeGuardedSite(
 export async function grantDomainAccess(
   ctx: StepContext,
   input: RequestInput,
-): Promise<Result<AccessResult, ReconcileError>> {
+): Promise<Result<AccessResult, RequestError>> {
   const host = normalizeDomain(input.domain);
   if (!host.ok) return host;
   if (!isValidGrantDuration(input.durationMinutes)) {
@@ -187,7 +206,7 @@ export async function grantDomainAccess(
 export async function takeExtraTime(
   ctx: StepContext,
   senderHost: string,
-): Promise<Result<AccessResult, ReconcileError>> {
+): Promise<Result<AccessResult, ReconcileError | ExtraTimeUnavailableError>> {
   const { clock } = ctx;
   const expiresAtMs = clock.nowMs + EXTRA_TIME_MINUTES * 60_000;
   return commitGuardStep(ctx, (records) => {

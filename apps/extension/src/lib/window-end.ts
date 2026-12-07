@@ -1,9 +1,9 @@
 import { ok, type Result } from "@detour/result";
 import { collectAccessWindows, endedWindowContext } from "./access-windows.ts";
-import { commitChange, readGuardRecords } from "./db.adapter.ts";
+import { commitChange, readGuardRecords, type DbError } from "./db.adapter.ts";
 import { newEvent } from "./events.ts";
 import type { FollowUp } from "./follow-up.ts";
-import type { ReconcileError, StepContext } from "./reconcile.ts";
+import type { StepContext } from "./reconcile.ts";
 
 /**
  * Records `followUp` on the Access window that ended on the site covering `senderHost`, unless
@@ -14,7 +14,7 @@ export async function recordFollowUp(
   ctx: StepContext,
   senderHost: string,
   followUp: FollowUp,
-): Promise<Result<string | null, ReconcileError>> {
+): Promise<Result<string | null, DbError>> {
   const records = await readGuardRecords(ctx.db);
   if (!records.ok) return records;
   const { events } = records.value;

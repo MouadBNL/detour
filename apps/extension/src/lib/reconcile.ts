@@ -1,4 +1,4 @@
-import { ok, type Result } from "@detour/result";
+import { ok, type Result, type TaggedError } from "@detour/result";
 import {
   collectAccessWindows,
   latestWindowFor,
@@ -24,7 +24,6 @@ import {
 } from "./dnr.adapter.ts";
 import { newEvent, type DetourEvent } from "./events.ts";
 import { computePendingSweep, sweepTabsForDomains, type SweptDomain } from "./expiry-sweep.ts";
-import type { DomainError } from "./guard-state.ts";
 import {
   deriveGuardState,
   EMPTY_GUARD_STATE,
@@ -35,17 +34,13 @@ import type { ExpiredTabAction, ExtensionStatus } from "./messages.ts";
 import { auditSitePermissions, type PermissionsError } from "./permissions.adapter.ts";
 import type { TabsScriptingError } from "./tabs-scripting.adapter.ts";
 
+/** What committing a step and applying it to the browser can fail with. */
 export type ReconcileError =
   | DbError
   | DnrError
   | PermissionsError
   | AlarmError
-  | TabsScriptingError
-  | DomainError
-  | { readonly type: "site_not_guarded"; readonly domain: string }
-  | { readonly type: "extra_time_unavailable"; readonly domain: string }
-  | { readonly type: "invalid_duration"; readonly durationMinutes: number }
-  | { readonly type: "reason_too_long"; readonly maxLength: number };
+  | TabsScriptingError;
 
 export type ReconcileOptions = {
   readonly expiredAction?: ExpiredTabAction | undefined;
@@ -214,10 +209,10 @@ async function applyGuardState(
  * A failed read or commit sets a retry alarm, as a failed browser update does. Callers serialize
  * steps (`enqueueBackground`).
  */
-export async function commitGuardStep<X>(
+export async function commitGuardStep<X, E extends TaggedError = never>(
   ctx: StepContext,
-  transform: (records: GuardRecords) => Result<GuardStep<X>, ReconcileError>,
-): Promise<Result<ReconcileResult & { readonly extra: X }, ReconcileError>> {
+  transform: (records: GuardRecords) => Result<GuardStep<X>, E>,
+): Promise<Result<ReconcileResult & { readonly extra: X }, ReconcileError | E>> {
   const stored = await readGuardRecords(ctx.db);
   if (!stored.ok) {
     await scheduleRetry(ctx.clock.nowMs);

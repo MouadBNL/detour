@@ -4,6 +4,14 @@ export type GuardedSite = {
   readonly domain: string;
 };
 
+export type HostAccessStatus = "granted" | "revoked";
+
+/** A guarded site and whether Detour still has host access to it. */
+export type GuardedSiteStatus = {
+  readonly domain: string;
+  readonly hostAccess: HostAccessStatus;
+};
+
 export type DomainError = {
   readonly type: "invalid_domain";
   readonly raw: string;

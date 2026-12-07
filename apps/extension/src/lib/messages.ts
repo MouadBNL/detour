@@ -1,6 +1,8 @@
 import type { EndedAccessWindow } from "./access-windows.ts";
 import { isFollowUp, type FollowUp } from "./follow-up.ts";
 import { MAX_REASON_LENGTH } from "./form-schemas.ts";
+import type { ExtensionFailure } from "./background-errors.ts";
+import type { GuardedSiteStatus } from "./guard-state.ts";
 import type { GuardState } from "./guard-view.ts";
 import type { HistoryDay } from "./history.ts";
 
@@ -11,13 +13,6 @@ const MAX_GRANT_MINUTES = 240;
 export type DatabaseStatus = "available" | "unavailable";
 
 export type ExpiredTabAction = "overlay" | "redirect";
-
-export type HostAccessStatus = "granted" | "revoked";
-
-export type GuardedSiteStatus = {
-  readonly domain: string;
-  readonly hostAccess: HostAccessStatus;
-};
 
 export type ExtensionStatus = {
   readonly database: DatabaseStatus;
@@ -80,7 +75,7 @@ export type ExtensionResponse =
   | { readonly ok: true; readonly type: "gate_hit_recorded"; readonly gateHitId: string }
   | { readonly ok: true; readonly type: "history"; readonly days: readonly HistoryDay[] }
   | { readonly ok: true; readonly type: "history_cleared" }
-  | { readonly ok: false; readonly errorType: string; readonly message: string };
+  | ExtensionFailure;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;

@@ -1,7 +1,7 @@
 import type { Result } from "@detour/result";
 import type { Browser } from "wxt/browser";
 import { collectAccessWindows, endedWindowContext } from "./access-windows.ts";
-import { formatError } from "./background-errors.ts";
+import { formatError, replyWith, type BackgroundError } from "./background-errors.ts";
 import { enqueueBackground } from "./background-queue.ts";
 import type { Clock } from "./clock.ts";
 import { createDatabaseConnection, readGuardRecords, type DetourDb } from "./db.adapter.ts";
@@ -65,10 +65,8 @@ function isTrustedOrTabSender(sender: Sender): boolean {
   return isOwnExtension(sender) && extractWebHostname(sender.tab?.url) !== null;
 }
 
-function statusReply(result: Result<ReconcileResult, ReconcileError>): ExtensionResponse {
-  return result.ok
-    ? { ok: true, type: "status", status: result.value.status }
-    : formatError(result.error);
+function statusReply(result: Result<ReconcileResult, BackgroundError>): ExtensionResponse {
+  return replyWith(result, ({ status }) => ({ ok: true, type: "status", status }));
 }
 
 type PrivilegedMessage = Exclude<
@@ -102,16 +100,13 @@ async function dispatchMutation(
       reply = statusReply(await removeGuardedSite(ctx, message.domain));
       break;
     case "grant_access": {
-      const result = await grantDomainAccess(ctx, message);
-      reply = result.ok
-        ? {
-            ok: true,
-            type: "grant_installed",
-            domain: result.value.extra.domain,
-            expiresAtMs: result.value.extra.expiresAtMs,
-            sessionRuleCount: result.value.status.sessionRuleCount,
-          }
-        : formatError(result.error);
+      reply = replyWith(await grantDomainAccess(ctx, message), ({ extra, status }) => ({
+        ok: true,
+        type: "grant_installed",
+        domain: extra.domain,
+        expiresAtMs: extra.expiresAtMs,
+        sessionRuleCount: status.sessionRuleCount,
+      }));
       break;
     }
   }
@@ -140,15 +135,12 @@ const MISSING_TAB: ExtensionResponse = {
 async function addExtraTime(ctx: StepContext, sender: Sender): Promise<ExtensionResponse> {
   const senderHost = extractWebHostname(sender.tab?.url);
   if (senderHost === null) return MISSING_TAB;
-  const result = await takeExtraTime(ctx, senderHost);
-  return result.ok
-    ? {
-        ok: true,
-        type: "extra_time_added",
-        domain: result.value.extra.domain,
-        expiresAtMs: result.value.extra.expiresAtMs,
-      }
-    : formatError(result.error);
+  return replyWith(await takeExtraTime(ctx, senderHost), ({ extra }) => ({
+    ok: true,
+    type: "extra_time_added",
+    domain: extra.domain,
+    expiresAtMs: extra.expiresAtMs,
+  }));
 }
 
 /** Records the Follow-up on the window that ended on the sender tab's site, then gates the tab. */
@@ -179,10 +171,11 @@ async function listHistory(db: DetourDb, clock: Clock): Promise<ExtensionRespons
 }
 
 async function gateHitReply(ctx: StepContext, domain: string): Promise<ExtensionResponse> {
-  const result = await recordGateHit(ctx, domain);
-  return result.ok
-    ? { ok: true, type: "gate_hit_recorded", gateHitId: result.value }
-    : formatError(result.error);
+  return replyWith(await recordGateHit(ctx, domain), (gateHitId) => ({
+    ok: true,
+    type: "gate_hit_recorded",
+    gateHitId,
+  }));
 }
 
 /** Handles a message whose sender is authorized, once the database is open. */
@@ -259,9 +252,7 @@ export function createBackgroundController(idbFactory: IDBFactory): BackgroundCo
       const db = await connection.open();
       if (message.type === "get_status") {
         const status = await readExtensionStatus(db.ok ? db.value : null, clock);
-        return status.ok
-          ? { ok: true, type: "status", status: status.value }
-          : formatError(status.error);
+        return replyWith(status, (value) => ({ ok: true, type: "status", status: value }));
       }
       if (!db.ok) return formatError(db.error);
       return dispatchWithDatabase(db.value, message, sender, clock);
