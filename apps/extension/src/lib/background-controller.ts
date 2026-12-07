@@ -16,6 +16,7 @@ import {
   takeExtraTime,
 } from "./guard-mutations.ts";
 import { extractWebHostname } from "./guard-state.ts";
+import { clearHistory } from "./clear-history.ts";
 import type { FollowUp } from "./follow-up.ts";
 import { buildHistory } from "./history.ts";
 import {
@@ -78,6 +79,7 @@ type PrivilegedMessage = Exclude<
       | "take_extra_time"
       | "submit_follow_up"
       | "list_history"
+      | "clear_history"
       | "record_gate_hit";
   }
 >;
@@ -193,6 +195,7 @@ function dispatchWithDatabase(
   if (message.type === "take_extra_time") return addExtraTime(ctx, sender);
   if (message.type === "submit_follow_up") return submitFollowUp(ctx, message.followUp, sender);
   if (message.type === "list_history") return listHistory(db);
+  if (message.type === "clear_history") return clearHistory(ctx);
   if (message.type === "record_gate_hit") return gateHitReply(ctx, message.domain);
   return dispatchMutation(ctx, message);
 }
