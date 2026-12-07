@@ -22,6 +22,8 @@ export type RequestHistoryEntry = EntryBase & {
   readonly reason: string;
   readonly minutes: number;
   readonly decision: "grant";
+  /** When the user landed on the Gate this Request was made from, or null when none is recorded. */
+  readonly gateHitAtMs: number | null;
   /** When the Access window opened, or null if none was recorded. */
   readonly openedAtMs: number | null;
   /** The Access window is still open at the time the history was read. */
@@ -39,7 +41,13 @@ export type SettingChangeHistoryEntry = EntryBase & {
   readonly site: string | null;
 };
 
-export type HistoryEntry = RequestHistoryEntry | SettingChangeHistoryEntry;
+/** A Gate hit no Request followed: the user walked away from the Gate. */
+export type GateHitHistoryEntry = EntryBase & {
+  readonly kind: "gate_hit";
+  readonly site: string;
+};
+
+export type HistoryEntry = RequestHistoryEntry | SettingChangeHistoryEntry | GateHitHistoryEntry;
 
 /** The entries of one day, newest first. A day starts at 4:00 AM in each entry's own zone. */
 export type HistoryDay = {
@@ -53,6 +61,8 @@ type RequestEvent = Extract<DetourEvent, { readonly type: "request" }>;
 /** What a Request row is built from besides its own event. */
 type RowSources = {
   readonly windows: ReadonlyMap<string, AccessWindow>;
+  /** The time of each Gate hit, by its ID. */
+  readonly gateHits: ReadonlyMap<string, number>;
   readonly nowMs: number;
 };
 
@@ -69,6 +79,8 @@ function requestEntry(event: RequestEvent, sources: RowSources): RequestHistoryE
     reason: event.reason,
     minutes: event.minutes,
     decision: event.decision,
+    gateHitAtMs:
+      event.gateHitId === undefined ? null : (sources.gateHits.get(event.gateHitId) ?? null),
     openedAtMs: window?.startMs ?? null,
     open: window !== undefined && isOpen(window, sources.nowMs),
     extraTimeMinutes: window?.extraTimeMinutes ?? null,
@@ -81,6 +93,9 @@ function toEntry(event: DetourEvent, sources: RowSources): HistoryEntry | null {
   const time = { id: event.id, atMs: event.atMs, timeZone: event.timeZone };
   let entry: HistoryEntry | null = null;
   switch (event.type) {
+    case "gate_hit":
+      entry = { ...time, kind: "gate_hit", site: event.site };
+      break;
     case "request":
       entry = requestEntry(event, sources);
       break;
@@ -145,17 +160,28 @@ function groupByDay(entries: readonly HistoryEntry[]): readonly HistoryDay[] {
 
 /**
  * The user's history built from the event log at `nowMs`: one row per Request (with its Access
- * window's Extra time, early end and whether it is still open) and one entry per setting change,
- * grouped into days, newest day and newest entry first. Order of `events` does not matter.
+ * window's Extra time, early end and whether it is still open), one entry per
+ * setting change and one entry per Gate hit no Request followed, grouped into days,
+ * newest day and newest entry first. Order of `events` does not matter.
  */
 export function buildHistory(events: readonly DetourEvent[], nowMs: number): readonly HistoryDay[] {
   const sources: RowSources = {
     windows: new Map(collectAccessWindows(events).map((window) => [window.requestId, window])),
+    gateHits: new Map(
+      events.flatMap((event) => (event.type === "gate_hit" ? [[event.id, event.atMs]] : [])),
+    ),
     nowMs,
   };
+  const linkedGateHits = new Set(
+    events.flatMap((event) =>
+      event.type === "request" && event.gateHitId !== undefined ? [event.gateHitId] : [],
+    ),
+  );
   const entries = events.flatMap((event) => {
     const entry = toEntry(event, sources);
-    return entry === null ? [] : [entry];
+    return entry === null || (entry.kind === "gate_hit" && linkedGateHits.has(entry.id))
+      ? []
+      : [entry];
   });
   return groupByDay(entries.toSorted((a, b) => b.atMs - a.atMs));
 }
