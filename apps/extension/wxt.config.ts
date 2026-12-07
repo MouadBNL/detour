@@ -10,7 +10,14 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: "Detour",
     description: "An intentional speed bump for distracting websites.",
-    permissions: ["unlimitedStorage", "alarms", "declarativeNetRequestWithHostAccess", "scripting"],
+    permissions: [
+      // Only to delete what older versions kept in storage.local (legacy-storage.adapter.ts).
+      "storage",
+      "unlimitedStorage",
+      "alarms",
+      "declarativeNetRequestWithHostAccess",
+      "scripting",
+    ],
     optional_host_permissions: ["*://*/*"],
     web_accessible_resources: [
       {

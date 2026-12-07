@@ -503,6 +503,26 @@ describe("database unavailable", () => {
   });
 });
 
+describe("install and update", () => {
+  beforeEach(resetBrowserMocks);
+
+  it("drops what older versions kept in storage.local and keeps guarding from the database", async () => {
+    await fakeBrowser.storage.local.set({
+      "detour:guard-state": { sites: [{ domain: "example.com" }], grants: [] },
+    });
+    const background = createTestBackground();
+    await background.handleMessage({ type: "add_site", domain: "news.org" }, popup(), at(10_000));
+    mockState.dynamicRules = [];
+
+    const installed = await background.install(at(20_000));
+
+    assert(installed.ok);
+    expect(await fakeBrowser.storage.local.get()).toEqual({});
+    expect(installed.value.status.state.sites).toEqual([{ domain: "news.org" }]);
+    expect(mockState.dynamicRules[0]?.condition.requestDomains).toEqual(["news.org"]);
+  });
+});
+
 describe("message authorization", () => {
   beforeEach(resetBrowserMocks);
 

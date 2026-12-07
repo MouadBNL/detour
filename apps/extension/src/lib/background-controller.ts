@@ -33,6 +33,7 @@ import {
   type ReconcileResult,
   type StepContext,
 } from "./reconcile.ts";
+import { dropLegacyStorage, type LegacyStorageError } from "./legacy-storage.adapter.ts";
 import { getExtensionId, getExtensionOriginPrefix } from "./runtime.adapter.ts";
 import { redirectTab } from "./tabs-scripting.adapter.ts";
 import { recordFollowUp } from "./window-end.ts";
@@ -221,6 +222,10 @@ export type BackgroundController = {
     clock: Clock,
     options?: ReconcileOptions,
   ) => Promise<Result<ReconcileResult, ReconcileError>>;
+  /** On install or update: drops old `storage.local` data, then reconciles. */
+  readonly install: (
+    clock: Clock,
+  ) => Promise<Result<ReconcileResult, ReconcileError | LegacyStorageError>>;
 };
 
 /**
@@ -263,5 +268,11 @@ export function createBackgroundController(idbFactory: IDBFactory): BackgroundCo
     });
   };
 
-  return { handleMessage, reconcile: reconcileAt };
+  const install = async (clock: Clock) => {
+    const dropped = await dropLegacyStorage();
+    const reconciled = await reconcileAt(clock);
+    return dropped.ok ? reconciled : dropped;
+  };
+
+  return { handleMessage, reconcile: reconcileAt, install };
 }
