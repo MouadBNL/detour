@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "@detour/result";
 import { queryOptions } from "@tanstack/react-query";
+import type { HistoryDay } from "./history.ts";
 import type { ExtensionMessage, ExtensionResponse, ExtensionStatus } from "./messages.ts";
 import { unwrapForQuery } from "./query.adapter.ts";
 import { sendExtensionMessage } from "./runtime.adapter.ts";
@@ -112,4 +113,16 @@ export function describeExtensionApiError(error: ExtensionApiError): string {
 export const popupStatusQueryOptions = queryOptions<ExtensionStatus, ExtensionApiError>({
   queryKey: ["extension", "status"],
   queryFn: async () => unwrapForQuery(await fetchExtensionStatus()),
+});
+
+/** Reads the whole history, grouped into days, newest first. */
+async function fetchHistory(): Promise<Result<readonly HistoryDay[], ExtensionApiError>> {
+  const reply = await request({ type: "list_history" }, "history");
+  return reply.ok ? ok(reply.value.days) : reply;
+}
+
+/** The History page's view of the event log. Failures come back as `query.error`. */
+export const historyQueryOptions = queryOptions<readonly HistoryDay[], ExtensionApiError>({
+  queryKey: ["extension", "history"],
+  queryFn: async () => unwrapForQuery(await fetchHistory()),
 });
