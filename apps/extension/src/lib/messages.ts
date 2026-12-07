@@ -4,6 +4,7 @@ import { MAX_REASON_LENGTH } from "./form-schemas.ts";
 import type { ExtensionFailure } from "./background-errors.ts";
 import type { GuardedSiteStatus } from "./guard-state.ts";
 import type { GuardState } from "./guard-view.ts";
+import type { HistoryDay } from "./history.ts";
 
 /** Longest Access window a Request may ask for. */
 const MAX_GRANT_MINUTES = 240;
@@ -38,7 +39,8 @@ export type ExtensionMessage =
   | { readonly type: "reconcile_now"; readonly expiredAction?: ExpiredTabAction }
   | { readonly type: "get_expiry_context" }
   | { readonly type: "take_extra_time" }
-  | { readonly type: "submit_follow_up"; readonly followUp: FollowUp };
+  | { readonly type: "submit_follow_up"; readonly followUp: FollowUp }
+  | { readonly type: "list_history" };
 
 export type ExtensionResponse =
   | { readonly ok: true; readonly type: "status"; readonly status: ExtensionStatus }
@@ -67,6 +69,7 @@ export type ExtensionResponse =
       readonly domain: string;
       readonly followUp: FollowUp;
     }
+  | { readonly ok: true; readonly type: "history"; readonly days: readonly HistoryDay[] }
   | ExtensionFailure;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -127,6 +130,8 @@ export function parseExtensionMessage(raw: unknown): ExtensionMessage | null {
       const followUp = raw["followUp"];
       return isFollowUp(followUp) ? { type: "submit_follow_up", followUp } : null;
     }
+    case "list_history":
+      return { type: "list_history" };
     default:
       return null;
   }

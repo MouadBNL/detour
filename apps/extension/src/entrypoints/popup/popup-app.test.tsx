@@ -84,6 +84,16 @@ describe("PopupApp", () => {
     expect(mocks.sendMessage).toHaveBeenCalledWith({ type: "get_status" });
   });
 
+  it("links to the History page in a new tab", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(statusReply());
+
+    renderPopup();
+
+    const link = await screen.findByRole("link", { name: "History" });
+    expect(link.getAttribute("href")).toBe("/history-page.html");
+    expect(link.getAttribute("target")).toBe("_blank");
+  });
+
   it("reports a status load failure with the background worker's reason", async () => {
     mocks.sendMessage.mockResolvedValueOnce(err({ type: "runtime_failed", cause: "gone" }));
 

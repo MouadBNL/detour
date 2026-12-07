@@ -17,6 +17,7 @@ import {
 import { extractWebHostname } from "./guard-state.ts";
 import type { FollowUp } from "./follow-up.ts";
 import { readExtensionStatus } from "./extension-status.ts";
+import { buildHistory } from "./history.ts";
 import {
   parseExtensionMessage,
   type ExtensionMessage,
@@ -73,7 +74,8 @@ type PrivilegedMessage = Exclude<
       | "reconcile_now"
       | "get_expiry_context"
       | "take_extra_time"
-      | "submit_follow_up";
+      | "submit_follow_up"
+      | "list_history";
   }
 >;
 
@@ -150,6 +152,13 @@ async function submitFollowUp(followUp: FollowUp, sender: Sender): Promise<Exten
   return { ok: true, type: "follow_up_recorded", domain: senderHost, followUp };
 }
 
+/** The whole history at `clock`'s time, built from the event log, newest first. */
+async function listHistory(db: DetourDb, clock: Clock): Promise<ExtensionResponse> {
+  const records = await readGuardRecords(db);
+  if (!records.ok) return formatError(records.error);
+  return { ok: true, type: "history", days: buildHistory(records.value.events, clock.nowMs) };
+}
+
 /** Handles a message whose sender is authorized, once the database is open. */
 function dispatchWithDatabase(
   db: DetourDb,
@@ -161,6 +170,7 @@ function dispatchWithDatabase(
   if (message.type === "get_expiry_context") return resolveExpiryContext(db, sender, clock);
   if (message.type === "take_extra_time") return addExtraTime(ctx, sender);
   if (message.type === "submit_follow_up") return submitFollowUp(message.followUp, sender);
+  if (message.type === "list_history") return listHistory(db, clock);
   return dispatchMutation(ctx, message);
 }
 
