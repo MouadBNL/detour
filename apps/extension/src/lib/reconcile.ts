@@ -1,5 +1,10 @@
 import { ok, type Result, type TaggedError } from "@detour/result";
-import { collectAccessWindows, windowsToEnd } from "./access-windows.ts";
+import {
+  collectAccessWindows,
+  latestWindowFor,
+  windowsToEnd,
+  type AccessWindow,
+} from "./access-windows.ts";
 import { syncReconcileAlarm, type AlarmError } from "./alarms.adapter.ts";
 import type { Clock } from "./clock.ts";
 import {
@@ -17,8 +22,8 @@ import {
   syncSessionRules,
   type DnrError,
 } from "./dnr.adapter.ts";
-import { newEvent } from "./events.ts";
-import { computePendingSweep, sweepTabsForDomains } from "./expiry-sweep.ts";
+import { newEvent, type DetourEvent } from "./events.ts";
+import { computePendingSweep, sweepTabsForDomains, type SweptDomain } from "./expiry-sweep.ts";
 import {
   deriveGuardState,
   EMPTY_GUARD_STATE,
@@ -105,20 +110,36 @@ function alarmTarget(state: GuardState, nowMs: number): number | null {
   return end === null ? retryAt : Math.min(end, retryAt);
 }
 
+/** One Exit hit on the latest window of each swept site: the user was still on it. */
+function exitHits(
+  ctx: StepContext,
+  windows: readonly AccessWindow[],
+  swept: readonly SweptDomain[],
+): readonly DetourEvent[] {
+  return swept.flatMap(({ domain, via }) => {
+    const window = latestWindowFor(windows, domain);
+    if (window === null) return [];
+    return [
+      newEvent(ctx.clock, { type: "exit_hit", site: domain, requestId: window.requestId, via }),
+    ];
+  });
+}
+
 async function sweepPending(
   ctx: StepContext,
   state: GuardState,
+  windows: readonly AccessWindow[],
 ): Promise<
   Result<{ readonly state: GuardState; readonly sweptTabIds: readonly number[] }, ReconcileError>
 > {
   const action = ctx.options?.expiredAction ?? "overlay";
   const swept = await sweepTabsForDomains(state.pendingTabSweeps, getBlockedPageUrl(), action);
   if (!swept.ok) return swept;
-  const { failedDomains, sweptTabIds } = swept.value;
+  const { failedDomains, sweptTabIds, sweptDomains } = swept.value;
   if (failedDomains.length === state.pendingTabSweeps.length) return ok({ state, sweptTabIds });
   const persisted = await commitChange(ctx.db, {
     settings: { pendingTabSweeps: failedDomains },
-    events: [],
+    events: exitHits(ctx, windows, sweptDomains),
   });
   if (!persisted.ok) return persisted;
   return ok({ state: { ...state, pendingTabSweeps: failedDomains }, sweptTabIds });
@@ -150,13 +171,16 @@ async function installRules(
  */
 async function applyGuardState(
   ctx: StepContext,
-  committed: GuardState,
+  committed: { readonly state: GuardState; readonly windows: readonly AccessWindow[] },
   expiredDomains: readonly string[],
 ): Promise<Result<ReconcileResult, ReconcileError>> {
   const { nowMs } = ctx.clock;
-  const rules = await installRules(projectDnrRules(committed, getBlockedPageUrl(), nowMs), nowMs);
+  const rules = await installRules(
+    projectDnrRules(committed.state, getBlockedPageUrl(), nowMs),
+    nowMs,
+  );
   if (!rules.ok) return rules;
-  const swept = await sweepPending(ctx, committed);
+  const swept = await sweepPending(ctx, committed.state, committed.windows);
   if (!swept.ok) {
     await scheduleRetry(nowMs);
     return swept;
@@ -209,7 +233,10 @@ export async function commitGuardStep<X, E extends TaggedError = never>(
   const records = applyChange(changed, ending.change);
   const applied = await applyGuardState(
     ctx,
-    deriveGuardState(records, ctx.clock.nowMs),
+    {
+      state: deriveGuardState(records, ctx.clock.nowMs),
+      windows: collectAccessWindows(records.events),
+    },
     ending.endedDomains,
   );
   if (!applied.ok) return applied;

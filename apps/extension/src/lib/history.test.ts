@@ -204,8 +204,8 @@ describe("list history", () => {
       return reply.days[0]?.entries.find((entry) => entry.kind === "request");
     };
 
-    expect(await rowAt(start + 4 * MINUTE)).toMatchObject({ open: true });
-    expect(await rowAt(start + 5 * MINUTE)).toMatchObject({ open: false });
+    expect(await rowAt(start + 4 * MINUTE)).toMatchObject({ open: true, followUp: null });
+    expect(await rowAt(start + 5 * MINUTE)).toMatchObject({ open: false, followUp: null });
   });
 
   it("lists setting changes in time order among the Requests", async () => {

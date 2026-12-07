@@ -1,3 +1,4 @@
+import { FOLLOW_UP_LABELS } from "../../lib/follow-up.ts";
 import type {
   RequestHistoryEntry,
   SettingChangeHistoryEntry,
@@ -30,7 +31,8 @@ const DECISION_LABELS: Record<RequestHistoryEntry["decision"], string> = {
 
 /**
  * The facts under a Request row: minutes, Decision, when the window opened and how it went,
- * ending with "Open now" while the window is open.
+ * ending with "Open now" while the window is open, then with the Follow-up, or "Unanswered" when
+ * a window that ran its course got none.
  */
 export function describeRequestOutcome(entry: RequestHistoryEntry): string {
   const facts = [`${String(entry.minutes)} min`, DECISION_LABELS[entry.decision]];
@@ -42,6 +44,8 @@ export function describeRequestOutcome(entry: RequestHistoryEntry): string {
   }
   if (entry.endedEarly) facts.push("Ended early");
   if (entry.open) facts.push("Open now");
+  else if (entry.followUp !== null) facts.push(FOLLOW_UP_LABELS[entry.followUp]);
+  else if (!entry.endedEarly) facts.push("Unanswered");
   return facts.join(" · ");
 }
 
