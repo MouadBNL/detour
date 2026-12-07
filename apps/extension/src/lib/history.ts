@@ -84,7 +84,8 @@ function requestEntry(event: RequestEvent, sources: RowSources): RequestHistoryE
     reason: event.reason,
     minutes: event.minutes,
     decision: event.decision,
-    gateHitAtMs: event.gateHitId === null ? null : (sources.gateHits.get(event.gateHitId) ?? null),
+    gateHitAtMs:
+      event.gateHitId === undefined ? null : (sources.gateHits.get(event.gateHitId) ?? null),
     openedAtMs: window?.startMs ?? null,
     open: window !== undefined && isOpen(window, sources.nowMs),
     extraTimeMinutes: window?.extraTimeMinutes ?? null,
@@ -182,7 +183,7 @@ export function buildHistory(events: readonly DetourEvent[], nowMs: number): rea
   };
   const linkedGateHits = new Set(
     events.flatMap((event) =>
-      event.type === "request" && event.gateHitId !== null ? [event.gateHitId] : [],
+      event.type === "request" && event.gateHitId !== undefined ? [event.gateHitId] : [],
     ),
   );
   const entries = events.flatMap((event) => {

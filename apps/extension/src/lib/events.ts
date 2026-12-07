@@ -35,8 +35,8 @@ const requestEvent = z.object({
   minutes: z.number(),
   reason: z.string().max(MAX_REASON_LENGTH),
   decision: z.literal("grant"),
-  /** The Gate hit this Request was made from, or null when none was recorded. */
-  gateHitId: z.string().nullable(),
+  /** The Gate hit this Request was made from; absent when none was recorded. */
+  gateHitId: z.string().optional(),
 });
 
 const accessWindowOpenedEvent = z.object({

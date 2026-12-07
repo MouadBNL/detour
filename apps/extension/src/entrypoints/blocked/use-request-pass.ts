@@ -2,7 +2,7 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { z } from "zod";
 import type { BlockedTarget } from "../../lib/blocked-target.ts";
-import { requestPassAccess } from "../../lib/extension-api.ts";
+import { makeRequest } from "../../lib/extension-api.ts";
 import { requestPassFormSchema } from "../../lib/form-schemas.ts";
 import { gateHitQueryOptions } from "./gate-hit.ts";
 
@@ -13,7 +13,7 @@ const DEFAULT_VALUES: RequestPassValues = { duration: "5", reason: "" };
 export type PassOutcome = {
   readonly minutes: number;
   readonly reason: string;
-  readonly installed: Awaited<ReturnType<typeof requestPassAccess>>;
+  readonly installed: Awaited<ReturnType<typeof makeRequest>>;
 };
 
 async function requestPass(
@@ -23,7 +23,7 @@ async function requestPass(
 ): Promise<PassOutcome> {
   const reason = values.reason.trim();
   const minutes = Number(values.duration);
-  const installed = await requestPassAccess({
+  const installed = await makeRequest({
     domain: target.host,
     durationMinutes: minutes,
     reason,

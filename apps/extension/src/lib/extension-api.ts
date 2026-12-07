@@ -1,7 +1,12 @@
 import { err, ok, type Result } from "@detour/result";
 import { queryOptions } from "@tanstack/react-query";
 import type { HistoryDay } from "./history.ts";
-import type { ExtensionMessage, ExtensionResponse, ExtensionStatus } from "./messages.ts";
+import type {
+  ExtensionMessage,
+  ExtensionResponse,
+  ExtensionStatus,
+  RequestInput,
+} from "./messages.ts";
 import { unwrapForQuery } from "./query.adapter.ts";
 import { sendExtensionMessage } from "./runtime.adapter.ts";
 
@@ -18,14 +23,6 @@ export type ExtensionApiError =
       readonly expected: SuccessReplyType;
       readonly received: SuccessReplyType;
     };
-
-export type PassRequest = {
-  readonly domain: string;
-  readonly durationMinutes: number;
-  readonly reason: string;
-  /** The Gate hit the Request is made from, when the Gate recorded one. */
-  readonly gateHitId?: string;
-};
 
 function isReplyOf<K extends SuccessReplyType>(
   reply: SuccessReply,
@@ -88,11 +85,11 @@ export function reconcileNowMutationFn(): Promise<Result<ExtensionStatus, Extens
   return requestStatus({ type: "reconcile_now" });
 }
 
-/** Asks the background worker to install a temporary allow rule for `domain`. */
-export function requestPassAccess(
-  pass: PassRequest,
+/** Makes a Request; the background worker opens its Access window on the guarded site. */
+export function makeRequest(
+  input: RequestInput,
 ): Promise<Result<ReplyOf<"grant_installed">, ExtensionApiError>> {
-  return request({ type: "grant_access", ...pass }, "grant_installed");
+  return request({ type: "grant_access", ...input }, "grant_installed");
 }
 
 /** Asks the background worker to record a Gate hit on `domain` and returns its ID. */

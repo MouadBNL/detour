@@ -10,7 +10,7 @@ import type { Clock } from "./clock.ts";
 import { newEvent, type DetourEvent, type WindowEndCause } from "./events.ts";
 import { MAX_REASON_LENGTH } from "./form-schemas.ts";
 import { findMatchingGuardedSite, hostnameMatchesDomain, normalizeDomain } from "./guard-state.ts";
-import { isValidGrantDuration } from "./messages.ts";
+import { isValidGrantDuration, type RequestInput } from "./messages.ts";
 import { removeDomainPermission } from "./permissions.adapter.ts";
 import {
   commitGuardStep,
@@ -140,12 +140,7 @@ export async function removeGuardedSite(
  */
 export async function grantDomainAccess(
   ctx: StepContext,
-  input: {
-    readonly domain: string;
-    readonly durationMinutes: number;
-    readonly reason: string;
-    readonly gateHitId?: string;
-  },
+  input: RequestInput,
 ): Promise<Result<AccessResult, ReconcileError>> {
   const host = normalizeDomain(input.domain);
   if (!host.ok) return host;
@@ -172,7 +167,7 @@ export async function grantDomainAccess(
         minutes: input.durationMinutes,
         reason,
         decision: "grant",
-        gateHitId: input.gateHitId ?? null,
+        ...(input.gateHitId === undefined ? {} : { gateHitId: input.gateHitId }),
       }),
       newEvent(clock, {
         ...scoped,

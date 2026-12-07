@@ -28,19 +28,21 @@ export type ExtensionStatus = {
   readonly nextAlarmAtMs: number | null;
 };
 
+/** A Request as the Gate makes it: the site, how many minutes and why. */
+export type RequestInput = {
+  readonly domain: string;
+  readonly durationMinutes: number;
+  readonly reason: string;
+  /** The Gate hit the Request was made from, when the Gate recorded one. */
+  readonly gateHitId?: string;
+};
+
 export type ExtensionMessage =
   | { readonly type: "get_status" }
   | { readonly type: "set_paused"; readonly paused: boolean }
   | { readonly type: "add_site"; readonly domain: string }
   | { readonly type: "remove_site"; readonly domain: string }
-  | {
-      readonly type: "grant_access";
-      readonly domain: string;
-      readonly durationMinutes: number;
-      readonly reason: string;
-      /** The Gate hit the Request was made from, when the Gate recorded one. */
-      readonly gateHitId?: string;
-    }
+  | ({ readonly type: "grant_access" } & RequestInput)
   | { readonly type: "record_gate_hit"; readonly domain: string }
   | { readonly type: "reconcile_now"; readonly expiredAction?: ExpiredTabAction }
   | { readonly type: "get_expiry_context" }

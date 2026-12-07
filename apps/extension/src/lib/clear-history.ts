@@ -12,7 +12,7 @@ function openWindowEvents(events: readonly DetourEvent[], nowMs: number): Set<st
   );
   const kept = events.filter((event) => "requestId" in event && open.has(event.requestId));
   const gateHitIds = kept.flatMap((event) =>
-    event.type === "request" && event.gateHitId !== null ? [event.gateHitId] : [],
+    event.type === "request" && event.gateHitId !== undefined ? [event.gateHitId] : [],
   );
   return new Set([...kept.map((event) => event.id), ...gateHitIds]);
 }
