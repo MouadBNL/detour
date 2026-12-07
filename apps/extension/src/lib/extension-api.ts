@@ -23,6 +23,8 @@ export type PassRequest = {
   readonly domain: string;
   readonly durationMinutes: number;
   readonly reason: string;
+  /** The Gate hit the Request is made from, when the Gate recorded one. */
+  readonly gateHitId?: string;
 };
 
 function isReplyOf<K extends SuccessReplyType>(
@@ -91,6 +93,12 @@ export function requestPassAccess(
   pass: PassRequest,
 ): Promise<Result<ReplyOf<"grant_installed">, ExtensionApiError>> {
   return request({ type: "grant_access", ...pass }, "grant_installed");
+}
+
+/** Asks the background worker to record a Gate hit on `domain` and returns its ID. */
+export async function recordGateHit(domain: string): Promise<Result<string, ExtensionApiError>> {
+  const reply = await request({ type: "record_gate_hit", domain }, "gate_hit_recorded");
+  return reply.ok ? ok(reply.value.gateHitId) : reply;
 }
 
 /** Sentences for failures that carry no message of their own. */

@@ -48,14 +48,16 @@ function clearHistory(background: TestBackground, clock: Clock) {
   return send(background, { type: "clear_history" }, clock);
 }
 
-/** Each day's entries as `request: <reason>` or `<change>: <site>`, newest first. */
+/** Each day's entries as `request: <reason>` or `<kind or change>: <site>`, newest first. */
 async function outline(background: TestBackground, clock: Clock) {
   const reply = await send(background, { type: "list_history" }, clock);
   assert(reply.ok && reply.type === "history", JSON.stringify(reply));
   return reply.days.flatMap((day) =>
-    day.entries.map((entry) =>
-      entry.kind === "request" ? `request: ${entry.reason}` : `${entry.change}: ${entry.site}`,
-    ),
+    day.entries.map((entry) => {
+      if (entry.kind === "request") return `request: ${entry.reason}`;
+      if (entry.kind === "walk_away") return `walk_away: ${entry.site}`;
+      return `${entry.change}: ${entry.site}`;
+    }),
   );
 }
 
@@ -65,12 +67,17 @@ async function statusAt(background: TestBackground, clock: Clock) {
   return reply.status;
 }
 
-/** Guards two sites, then leaves one finished Access window and one that is still open. */
+/** Guards two sites, then leaves a finished Access window, a walk-away and an open window. */
 async function seedHistory(background: TestBackground) {
   await guard(background, "example.com", at(START));
   await guard(background, "news.org", at(START));
   await makeRequest(background, at(START + MINUTE), { minutes: 2, reason: "one recipe" });
   await background.reconcile(at(START + 4 * MINUTE));
+  await send(
+    background,
+    { type: "record_gate_hit", domain: "example.com" },
+    at(START + 5 * MINUTE),
+  );
   await makeRequest(background, at(START + 10 * MINUTE), {
     domain: "news.org",
     minutes: 30,
@@ -157,6 +164,6 @@ describe("clear history", () => {
     );
 
     expect(reply).toMatchObject({ ok: false, errorType: "unauthorized_sender" });
-    expect(await outline(background, at(START + 15 * MINUTE))).toHaveLength(4);
+    expect(await outline(background, at(START + 15 * MINUTE))).toHaveLength(5);
   });
 });

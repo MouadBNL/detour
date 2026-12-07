@@ -165,7 +165,7 @@ describe("access and expiry", () => {
     expect(mockState.redirectedTabs).toEqual([
       {
         tabId: 42,
-        url: "chrome-extension://test-id/blocked.html?url=https%3A%2F%2Fsub.example.com%2Ffeed",
+        url: "chrome-extension://test-id/blocked.html?from=detour&url=https%3A%2F%2Fsub.example.com%2Ffeed",
       },
     ]);
   });
@@ -515,7 +515,7 @@ describe("message authorization", () => {
     expect(mockState.redirectedTabs).toEqual([
       {
         tabId: 7,
-        url: "chrome-extension://test-id/blocked.html?url=https%3A%2F%2Fwww.example.com%2Fpage",
+        url: "chrome-extension://test-id/blocked.html?from=detour&url=https%3A%2F%2Fwww.example.com%2Fpage",
       },
     ]);
   });

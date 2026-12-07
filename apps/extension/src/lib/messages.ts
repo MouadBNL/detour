@@ -39,7 +39,10 @@ export type ExtensionMessage =
       readonly domain: string;
       readonly durationMinutes: number;
       readonly reason: string;
+      /** The Gate hit the Request was made from, when the Gate recorded one. */
+      readonly gateHitId?: string;
     }
+  | { readonly type: "record_gate_hit"; readonly domain: string }
   | { readonly type: "reconcile_now"; readonly expiredAction?: ExpiredTabAction }
   | { readonly type: "get_expiry_context" }
   | { readonly type: "submit_followup"; readonly verdict: FollowupVerdict }
@@ -66,6 +69,7 @@ export type ExtensionResponse =
       readonly domain: string;
       readonly verdict: FollowupVerdict;
     }
+  | { readonly ok: true; readonly type: "gate_hit_recorded"; readonly gateHitId: string }
   | { readonly ok: true; readonly type: "history"; readonly days: readonly HistoryDay[] }
   | { readonly ok: true; readonly type: "history_cleared" }
   | { readonly ok: false; readonly errorType: string; readonly message: string };
@@ -80,9 +84,37 @@ function isFollowupVerdict(value: unknown): value is FollowupVerdict {
   );
 }
 
+/** Longest Gate hit ID accepted from a page; the background issues UUIDs. */
+const MAX_GATE_HIT_ID_LENGTH = 64;
+
+function isGateHitId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_GATE_HIT_ID_LENGTH;
+}
+
 /** True when `minutes` is a finite pass length between 1 and `MAX_GRANT_MINUTES`. */
 export function isValidGrantDuration(minutes: number): boolean {
   return Number.isFinite(minutes) && minutes >= 1 && minutes <= MAX_GRANT_MINUTES;
+}
+
+/** Validates a `grant_access` payload: a pass length, a reason and an optional Gate hit ID. */
+function parseGrantAccess(raw: Record<string, unknown>): ExtensionMessage | null {
+  const domain = raw["domain"];
+  const durationMinutes = raw["durationMinutes"];
+  const reason = raw["reason"];
+  const gateHitId = raw["gateHitId"];
+  if (
+    typeof domain !== "string" ||
+    typeof durationMinutes !== "number" ||
+    typeof reason !== "string" ||
+    !isValidGrantDuration(durationMinutes) ||
+    reason.trim().length > MAX_REASON_LENGTH ||
+    (gateHitId !== undefined && !isGateHitId(gateHitId))
+  ) {
+    return null;
+  }
+  return gateHitId === undefined
+    ? { type: "grant_access", domain, durationMinutes, reason }
+    : { type: "grant_access", domain, durationMinutes, reason, gateHitId };
 }
 
 /** Validates an untrusted runtime message payload into a typed `ExtensionMessage`. */
@@ -101,21 +133,12 @@ export function parseExtensionMessage(raw: unknown): ExtensionMessage | null {
       return typeof raw["domain"] === "string"
         ? { type: "remove_site", domain: raw["domain"] }
         : null;
-    case "grant_access": {
-      const domain = raw["domain"];
-      const durationMinutes = raw["durationMinutes"];
-      const reason = raw["reason"];
-      if (
-        typeof domain !== "string" ||
-        typeof durationMinutes !== "number" ||
-        typeof reason !== "string" ||
-        !isValidGrantDuration(durationMinutes) ||
-        reason.trim().length > MAX_REASON_LENGTH
-      ) {
-        return null;
-      }
-      return { type: "grant_access", domain, durationMinutes, reason };
-    }
+    case "grant_access":
+      return parseGrantAccess(raw);
+    case "record_gate_hit":
+      return typeof raw["domain"] === "string"
+        ? { type: "record_gate_hit", domain: raw["domain"] }
+        : null;
     case "reconcile_now": {
       const action = raw["expiredAction"];
       return action === "overlay" || action === "redirect"

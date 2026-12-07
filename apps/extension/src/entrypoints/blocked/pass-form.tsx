@@ -30,13 +30,15 @@ function PassOutcomeNote({ outcome }: { outcome: PassOutcome }) {
 
 type PassFormProps = {
   target: BlockedTarget;
+  /** False when Detour itself sent the tab here, which is not a Gate hit. */
+  isGateHit: boolean;
   onNavigate: (href: string) => void;
 };
 
 /** Asks how long and why, then installs a pass for `target` and opens it. */
-export function PassForm({ target, onNavigate }: PassFormProps) {
+export function PassForm({ target, isGateHit, onNavigate }: PassFormProps) {
   const id = useId();
-  const { form, pending, outcome } = useRequestPass(target, onNavigate);
+  const { form, pending, outcome } = useRequestPass(target, isGateHit, onNavigate);
   const reasonId = `${id}-reason`;
   const reasonErrorId = `${id}-reason-error`;
 
