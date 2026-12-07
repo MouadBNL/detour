@@ -1,6 +1,12 @@
 import { err, ok, type Result } from "@detour/result";
 import { queryOptions } from "@tanstack/react-query";
-import type { ExtensionMessage, ExtensionResponse, ExtensionStatus } from "./messages.ts";
+import type { BackgroundErrorType } from "./background-errors.ts";
+import type {
+  ExtensionMessage,
+  ExtensionResponse,
+  ExtensionStatus,
+  RequestInput,
+} from "./messages.ts";
 import { unwrapForQuery } from "./query.adapter.ts";
 import { sendExtensionMessage } from "./runtime.adapter.ts";
 
@@ -11,18 +17,16 @@ type ReplyOf<K extends SuccessReplyType> = Extract<SuccessReply, { readonly type
 /** Why a runtime message to the background worker did not produce the expected reply. */
 export type ExtensionApiError =
   | { readonly type: "runtime_failed"; readonly cause: unknown }
-  | { readonly type: "background_error"; readonly errorType: string; readonly message: string }
+  | {
+      readonly type: "background_error";
+      readonly errorType: BackgroundErrorType;
+      readonly message: string;
+    }
   | {
       readonly type: "unexpected_reply";
       readonly expected: SuccessReplyType;
       readonly received: SuccessReplyType;
     };
-
-export type PassRequest = {
-  readonly domain: string;
-  readonly durationMinutes: number;
-  readonly reason: string;
-};
 
 function isReplyOf<K extends SuccessReplyType>(
   reply: SuccessReply,
@@ -85,11 +89,11 @@ export function reconcileNowMutationFn(): Promise<Result<ExtensionStatus, Extens
   return requestStatus({ type: "reconcile_now" });
 }
 
-/** Asks the background worker to install a temporary allow rule for `domain`. */
-export function requestPassAccess(
-  pass: PassRequest,
+/** Makes a Request; the background worker opens its Access window on the guarded site. */
+export function makeRequest(
+  input: RequestInput,
 ): Promise<Result<ReplyOf<"grant_installed">, ExtensionApiError>> {
-  return request({ type: "grant_access", ...pass }, "grant_installed");
+  return request({ type: "grant_access", ...input }, "grant_installed");
 }
 
 /** Sentences for failures that carry no message of their own. */
