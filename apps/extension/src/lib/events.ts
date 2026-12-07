@@ -21,12 +21,20 @@ const requestScoped = {
   requestId: z.string().min(1),
 };
 
+/** A user's visit to a guarded site that landed on the Gate; its `id` is the Gate hit ID. */
+const gateHitEvent = z.object({
+  ...eventBase,
+  type: z.literal("gate_hit"),
+  site: z.string().min(1),
+});
+
 const requestEvent = z.object({
   ...requestScoped,
   type: z.literal("request"),
   minutes: z.number(),
   reason: z.string().max(MAX_REASON_LENGTH),
   decision: z.literal("grant"),
+  /** The Gate hit this Request was made from, or null when none was recorded. */
   gateHitId: z.string().nullable(),
 });
 
@@ -61,6 +69,7 @@ const settingChangedEvent = z.object({
 
 /** Validates one row of the `events` store. */
 export const detourEventSchema = z.discriminatedUnion("type", [
+  gateHitEvent,
   requestEvent,
   accessWindowOpenedEvent,
   extraTimeEvent,

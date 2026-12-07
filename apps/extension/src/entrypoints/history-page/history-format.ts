@@ -1,4 +1,8 @@
-import type { RequestHistoryEntry, SettingChangeHistoryEntry } from "../../lib/history.ts";
+import type {
+  RequestHistoryEntry,
+  SettingChangeHistoryEntry,
+  WalkAwayHistoryEntry,
+} from "../../lib/history.ts";
 
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
@@ -48,4 +52,9 @@ const SETTING_CHANGE_LABELS: Record<SettingChangeHistoryEntry["change"], (site: 
 /** One line for a setting change, like "Started guarding example.com". */
 export function describeSettingChange(entry: SettingChangeHistoryEntry): string {
   return SETTING_CHANGE_LABELS[entry.change](entry.site ?? "a site");
+}
+
+/** One line for a Gate hit no Request followed, like "Walked away from example.com". */
+export function describeWalkAway(entry: WalkAwayHistoryEntry): string {
+  return `Walked away from ${entry.site}`;
 }

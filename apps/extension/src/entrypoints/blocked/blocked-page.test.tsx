@@ -1,6 +1,6 @@
 import { err, ok } from "@detour/result";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -20,9 +20,95 @@ function renderWithQuery(ui: ReactNode) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
+const PASS_INSTALLED: ExtensionResponse = {
+  ok: true,
+  type: "grant_installed",
+  domain: "example.com",
+  expiresAtMs: 900_000,
+  sessionRuleCount: 1,
+};
+
+/** Answers the Gate hit message with `gateHitId` and a Request with an installed pass. */
+function answerGateHitThenPass(gateHitId: string) {
+  sendMock.fn.mockImplementation(async (message) => {
+    const reply: ExtensionResponse =
+      message.type === "record_gate_hit"
+        ? { ok: true, type: "gate_hit_recorded", gateHitId }
+        : PASS_INSTALLED;
+    return ok(reply);
+  });
+}
+
+function sentOfType(type: ExtensionMessage["type"]) {
+  return sendMock.fn.mock.calls.map(([message]) => message).filter((m) => m.type === type);
+}
+
+async function requestFiveMinutePass() {
+  await userEvent.type(screen.getByLabelText("Why now?"), "one thing");
+  await userEvent.click(screen.getByRole("button", { name: "Request pass" }));
+  await screen.findByRole("status");
+}
+
 describe("BlockedPage", () => {
   beforeEach(() => {
     sendMock.fn.mockReset();
+    // A fresh tab: no Gate hit remembered from an earlier load.
+    window.history.replaceState(null, "", "/blocked.html");
+  });
+
+  it("records a Gate hit when it loads and sends its ID with the Request", async () => {
+    answerGateHitThenPass("hit-1");
+    renderWithQuery(<BlockedPage search="?url=https://example.com/" isFramed={false} />);
+
+    await waitFor(() => {
+      expect(sentOfType("record_gate_hit")).toEqual([
+        { type: "record_gate_hit", domain: "example.com" },
+      ]);
+    });
+    await requestFiveMinutePass();
+
+    expect(sentOfType("grant_access")).toEqual([
+      {
+        type: "grant_access",
+        domain: "example.com",
+        durationMinutes: 5,
+        reason: "one thing",
+        gateHitId: "hit-1",
+      },
+    ]);
+  });
+
+  it("reuses the Gate hit it already recorded when the page is reloaded", async () => {
+    answerGateHitThenPass("hit-1");
+    const first = renderWithQuery(
+      <BlockedPage search="?url=https://example.com/" isFramed={false} />,
+    );
+    await waitFor(() => {
+      expect(sentOfType("record_gate_hit")).toHaveLength(1);
+    });
+    first.unmount();
+
+    answerGateHitThenPass("hit-2");
+    renderWithQuery(<BlockedPage search="?url=https://example.com/" isFramed={false} />);
+    await requestFiveMinutePass();
+
+    expect(sentOfType("record_gate_hit")).toHaveLength(1);
+    expect(sentOfType("grant_access")).toEqual([expect.objectContaining({ gateHitId: "hit-1" })]);
+  });
+
+  it("records no Gate hit when Detour itself sent the tab to the Gate", async () => {
+    answerGateHitThenPass("hit-1");
+    renderWithQuery(
+      <BlockedPage search="?from=detour&url=https%3A%2F%2Fexample.com%2F" isFramed={false} />,
+    );
+
+    expect(screen.getByRole("heading", { name: "example.com" })).toBeTruthy();
+    await requestFiveMinutePass();
+
+    expect(sentOfType("record_gate_hit")).toEqual([]);
+    expect(sentOfType("grant_access")).toEqual([
+      { type: "grant_access", domain: "example.com", durationMinutes: 5, reason: "one thing" },
+    ]);
   });
 
   it("awaits grant_access allow-rule installation before navigating to the target url", async () => {
@@ -127,7 +213,7 @@ describe("BlockedPage", () => {
     expect(onNavigate).not.toHaveBeenCalled();
   });
 
-  it("rejects a reason over 300 characters without sending anything", async () => {
+  it("rejects a reason over 300 characters without making a Request", async () => {
     renderWithQuery(<BlockedPage search="?url=https://example.com/" isFramed={false} />);
     const reason = screen.getByLabelText("Why now?");
 
@@ -138,7 +224,7 @@ describe("BlockedPage", () => {
     expect(await screen.findByText("Keep your reason under 300 characters.")).toBeTruthy();
     expect(reason.getAttribute("aria-invalid")).toBe("true");
     expect(reason.getAttribute("aria-describedby")).toBeTruthy();
-    expect(sendMock.fn).not.toHaveBeenCalled();
+    expect(sentOfType("grant_access")).toEqual([]);
   });
 
   it("offers no pass form when the target url is missing or invalid", () => {

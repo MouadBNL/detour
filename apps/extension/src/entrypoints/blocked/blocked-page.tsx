@@ -1,5 +1,5 @@
 import { Clock } from "lucide-react";
-import { parseBlockedTarget } from "../../lib/blocked-target.ts";
+import { isDetourRedirect, parseBlockedTarget } from "../../lib/blocked-target.ts";
 import { PassForm } from "./pass-form.tsx";
 
 function isTopLevelWindow(): boolean {
@@ -46,7 +46,13 @@ export function BlockedPage({
           site directly in its own tab to request one.
         </p>
       ) : null}
-      {!isFramed && target.ok ? <PassForm target={target.value} onNavigate={onNavigate} /> : null}
+      {!isFramed && target.ok ? (
+        <PassForm
+          target={target.value}
+          isGateHit={!isDetourRedirect(search)}
+          onNavigate={onNavigate}
+        />
+      ) : null}
       {!isFramed && !target.ok ? (
         <p className="rounded-xl border border-line bg-surface p-5 text-sm text-fg-muted">
           There is no valid site address to open from here. Visit a guarded site to request a pass.

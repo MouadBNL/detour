@@ -61,7 +61,7 @@ function draftFor(drafts: Map<string, Draft>, requestId: string, domain: string)
 }
 
 function foldEvent(drafts: Map<string, Draft>, event: DetourEvent): void {
-  if (event.type === "setting_changed") return;
+  if (event.type === "setting_changed" || event.type === "gate_hit") return;
   const draft = draftFor(drafts, event.requestId, event.site);
   switch (event.type) {
     case "request":

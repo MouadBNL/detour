@@ -39,6 +39,16 @@ function makeRequest(
   );
 }
 
+async function recordGateHit(background: TestBackground, clock: Clock, domain = "example.com") {
+  const reply = await background.handleMessage(
+    { type: "record_gate_hit", domain },
+    extensionSender(),
+    clock,
+  );
+  assert(reply.ok && reply.type === "gate_hit_recorded", JSON.stringify(reply));
+  return reply.gateHitId;
+}
+
 async function listHistory(background: TestBackground) {
   const reply = await background.handleMessage(
     { type: "list_history" },
@@ -54,9 +64,11 @@ async function outline(background: TestBackground) {
   const days = await listHistory(background);
   return days.map((day) => [
     day.day,
-    day.entries.map((entry) =>
-      entry.kind === "request" ? `request: ${entry.reason}` : `${entry.change}: ${entry.site}`,
-    ),
+    day.entries.map((entry) => {
+      if (entry.kind === "request") return `request: ${entry.reason}`;
+      if (entry.kind === "walk_away") return `walk away: ${entry.site}`;
+      return `${entry.change}: ${entry.site}`;
+    }),
   ]);
 }
 
@@ -192,16 +204,73 @@ describe("list history", () => {
     ]);
   });
 
+  it("shows a Gate hit with no Request as a walk-away entry", async () => {
+    const background = createTestBackground();
+    const start = Date.UTC(2026, 2, 14, 9, 0);
+    await guard(background, "example.com", at(start));
+    const gateHitId = await recordGateHit(background, at(start + MINUTE), "www.example.com");
+    await makeRequest(background, at(start + 2 * MINUTE), { reason: "without the Gate" });
+
+    expect(await outline(background)).toEqual([
+      [
+        "2026-03-14",
+        ["request: without the Gate", "walk away: example.com", "site_added: example.com"],
+      ],
+    ]);
+    const [day] = await listHistory(background);
+    expect(day?.entries[1]).toEqual({
+      kind: "walk_away",
+      id: gateHitId,
+      site: "example.com",
+      atMs: start + MINUTE,
+      timeZone: "Europe/Paris",
+    });
+  });
+
+  it("links a Gate hit to the Request that followed it", async () => {
+    const background = createTestBackground();
+    const start = Date.UTC(2026, 2, 14, 9, 0);
+    await guard(background, "example.com", at(start));
+    const gateHitId = await recordGateHit(background, at(start + MINUTE));
+    await background.handleMessage(
+      {
+        type: "grant_access",
+        domain: "example.com",
+        durationMinutes: 5,
+        reason: "after the Gate",
+        gateHitId,
+      },
+      extensionSender(),
+      at(start + 2 * MINUTE),
+    );
+
+    expect(await outline(background)).toEqual([
+      ["2026-03-14", ["request: after the Gate", "site_added: example.com"]],
+    ]);
+  });
+
+  it("records a Gate hit only for a guarded site", async () => {
+    const reply = await createTestBackground().handleMessage(
+      { type: "record_gate_hit", domain: "example.com" },
+      extensionSender(),
+      at(1_000),
+    );
+    expect(reply).toMatchObject({ ok: false, errorType: "site_not_guarded" });
+  });
+
   it("returns no days on a fresh install", async () => {
     expect(await listHistory(createTestBackground())).toEqual([]);
   });
 
-  it("answers only the extension's own pages", async () => {
-    const reply = await createTestBackground().handleMessage(
-      { type: "list_history" },
-      contentSender(42, "https://example.com/"),
-      at(1_000),
-    );
-    expect(reply).toMatchObject({ ok: false, errorType: "unauthorized_sender" });
-  });
+  it.each([{ type: "list_history" }, { type: "record_gate_hit", domain: "example.com" }])(
+    "answers $type only from the extension's own pages",
+    async (message) => {
+      const reply = await createTestBackground().handleMessage(
+        message,
+        contentSender(42, "https://example.com/"),
+        at(1_000),
+      );
+      expect(reply).toMatchObject({ ok: false, errorType: "unauthorized_sender" });
+    },
+  );
 });
