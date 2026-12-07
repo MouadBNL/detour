@@ -200,14 +200,18 @@ async function applyGuardState(
 /**
  * One background step: read, transform, then commit the change together with the end of every
  * window that is over, in one transaction, and only then apply DNR rules, sweeps and the alarm.
- * Callers serialize steps (`enqueueBackground`).
+ * A failed read or commit sets a retry alarm, as a failed browser update does. Callers serialize
+ * steps (`enqueueBackground`).
  */
 export async function commitGuardStep<X>(
   ctx: StepContext,
   transform: (records: GuardRecords) => Result<GuardStep<X>, ReconcileError>,
 ): Promise<Result<ReconcileResult & { readonly extra: X }, ReconcileError>> {
   const stored = await readGuardRecords(ctx.db);
-  if (!stored.ok) return stored;
+  if (!stored.ok) {
+    await scheduleRetry(ctx.clock.nowMs);
+    return stored;
+  }
   const step = transform(stored.value);
   if (!step.ok) return step;
   const changed = applyChange(stored.value, step.value.change);
@@ -216,7 +220,10 @@ export async function commitGuardStep<X>(
     settings: { ...step.value.change.settings, ...ending.change.settings },
     events: [...step.value.change.events, ...ending.change.events],
   });
-  if (!committed.ok) return committed;
+  if (!committed.ok) {
+    await scheduleRetry(ctx.clock.nowMs);
+    return committed;
+  }
   const records = applyChange(changed, ending.change);
   const applied = await applyGuardState(
     ctx,

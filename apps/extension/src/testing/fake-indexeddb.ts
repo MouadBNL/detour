@@ -51,3 +51,26 @@ export async function idbFactoryThatFailsToOpen(databaseName: string): Promise<I
   });
   return factory;
 }
+
+/**
+ * Writes `row` straight into the `events` store of `databaseName`, skipping every check the
+ * extension makes, as a row left by a corrupt or foreign write would be.
+ */
+export function putRawEvent(
+  factory: IDBFactory,
+  databaseName: string,
+  row: Record<string, unknown>,
+): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const request = factory.open(databaseName);
+    request.addEventListener("success", () => {
+      const db = request.result;
+      const tx = db.transaction("events", "readwrite");
+      tx.objectStore("events").put(row);
+      tx.addEventListener("complete", () => {
+        db.close();
+        resolve();
+      });
+    });
+  });
+}

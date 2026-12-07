@@ -9,7 +9,11 @@ import {
   extensionSender,
 } from "../testing/background-harness.ts";
 import { mockState, resetBrowserMocks } from "../testing/browser-mocks.ts";
-import { idbFactoryThatFailsToOpen } from "../testing/fake-indexeddb.ts";
+import {
+  freshIdbFactory,
+  idbFactoryThatFailsToOpen,
+  putRawEvent,
+} from "../testing/fake-indexeddb.ts";
 import { DETOUR_DB_NAME } from "./db.adapter.ts";
 
 vi.mock("./dnr.adapter.ts", () => import("../testing/browser-mocks.ts").then((m) => m.dnrMock));
@@ -334,6 +338,19 @@ describe("serialized operations and retries", () => {
     expect(mockState.alarmWhenMs).toBeNull();
     const reply = await expiryContext(background, "https://example.com/", 230_000);
     expect(reply).toMatchObject({ context: { endedAtMs: 140_000, extraTimeAvailable: true } });
+  });
+
+  it("schedules a retry when the database holds a row it can't read", async () => {
+    const factory = freshIdbFactory();
+    const background = createTestBackground(factory);
+    await seedAccessWindow(background, 20_000);
+    await putRawEvent(factory, DETOUR_DB_NAME, { id: "broken", type: "unknown", atMs: 1 });
+    mockState.alarmWhenMs = null;
+
+    const failed = await background.reconcile(at(200_000));
+
+    expect(failed).toMatchObject({ ok: false, error: { type: "invalid_row", key: "broken" } });
+    expect(mockState.alarmWhenMs).toBe(230_000);
   });
 
   it("keeps a pending sweep when tabs.query fails and retries it", async () => {
