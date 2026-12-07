@@ -43,7 +43,13 @@ export type SettingChangeHistoryEntry = EntryBase & {
   readonly site: string | null;
 };
 
-export type HistoryEntry = RequestHistoryEntry | SettingChangeHistoryEntry;
+/** A Gate hit no Request followed: the user walked away. */
+export type WalkAwayHistoryEntry = EntryBase & {
+  readonly kind: "walk_away";
+  readonly site: string;
+};
+
+export type HistoryEntry = RequestHistoryEntry | SettingChangeHistoryEntry | WalkAwayHistoryEntry;
 
 /** The entries of one day, newest first. A day starts at 4:00 AM in each entry's own zone. */
 export type HistoryDay = {
@@ -53,6 +59,8 @@ export type HistoryDay = {
 };
 
 type MutableRequestEntry = { -readonly [K in keyof RequestHistoryEntry]: RequestHistoryEntry[K] };
+
+type BuiltEntry = MutableRequestEntry | SettingChangeHistoryEntry | WalkAwayHistoryEntry;
 
 /** Facts about one Access window, gathered before its Request row is known. */
 type WindowFacts = {
@@ -96,6 +104,7 @@ function foldWindowEvent(facts: Map<string, WindowFacts>, event: DetourEvent): v
     case "follow_up":
       factsFor(facts, event.requestId).followUp = event.followUp;
       break;
+    case "gate_hit":
     case "request":
     case "setting_changed":
       break;
@@ -103,10 +112,13 @@ function foldWindowEvent(facts: Map<string, WindowFacts>, event: DetourEvent): v
 }
 
 /** The entry an event shows up as, or null for events that only add facts to a Request row. */
-function toEntry(event: DetourEvent): MutableRequestEntry | SettingChangeHistoryEntry | null {
+function toEntry(event: DetourEvent): BuiltEntry | null {
   const time = { id: event.id, atMs: event.atMs, timeZone: event.timeZone };
-  let entry: MutableRequestEntry | SettingChangeHistoryEntry | null = null;
+  let entry: BuiltEntry | null = null;
   switch (event.type) {
+    case "gate_hit":
+      entry = { ...time, kind: "walk_away", site: event.site };
+      break;
     case "request":
       entry = {
         ...time,
@@ -186,14 +198,17 @@ function groupByDay(entries: readonly HistoryEntry[]): readonly HistoryDay[] {
 
 /**
  * The user's history built from the event log: one row per Request (with its Access window's
- * Extra time, early end, Exit hits and Follow-up) and one entry per setting change, grouped into days, newest day and
- * newest entry first. Order of `events` does not matter.
+ * Extra time, early end, Exit hits and Follow-up), one entry per setting change and one walk-away
+ * entry per Gate hit no Request followed, grouped into days, newest day and newest entry first.
+ * Order of `events` does not matter.
  */
 export function buildHistory(events: readonly DetourEvent[]): readonly HistoryDay[] {
   const facts = new Map<string, WindowFacts>();
-  const entries: (MutableRequestEntry | SettingChangeHistoryEntry)[] = [];
+  const linkedGateHits = new Set<string>();
+  const entries: BuiltEntry[] = [];
   for (const event of events) {
     foldWindowEvent(facts, event);
+    if (event.type === "request" && event.gateHitId !== null) linkedGateHits.add(event.gateHitId);
     const entry = toEntry(event);
     if (entry) entries.push(entry);
   }
@@ -206,5 +221,8 @@ export function buildHistory(events: readonly DetourEvent[]): readonly HistoryDa
       });
     }
   }
-  return groupByDay(entries.toSorted((a, b) => b.atMs - a.atMs));
+  const shown = entries.filter(
+    (entry) => entry.kind !== "walk_away" || !linkedGateHits.has(entry.id),
+  );
+  return groupByDay(shown.toSorted((a, b) => b.atMs - a.atMs));
 }

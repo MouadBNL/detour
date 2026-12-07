@@ -79,7 +79,7 @@ describe("Follow-ups", () => {
     expect(mockState.redirectedTabs).toEqual([
       {
         tabId: 42,
-        url: "chrome-extension://test-id/blocked.html?url=https%3A%2F%2Fwww.example.com%2Frecipes",
+        url: "chrome-extension://test-id/blocked.html?from=detour&url=https%3A%2F%2Fwww.example.com%2Frecipes",
       },
     ]);
     expect(await requestRows(background)).toMatchObject([

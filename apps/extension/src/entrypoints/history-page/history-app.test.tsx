@@ -6,6 +6,7 @@ import type {
   HistoryDay,
   RequestHistoryEntry,
   SettingChangeHistoryEntry,
+  WalkAwayHistoryEntry,
 } from "../../lib/history.ts";
 import type { ExtensionMessage, ExtensionResponse } from "../../lib/messages.ts";
 import { HistoryApp } from "./history-app.tsx";
@@ -52,6 +53,10 @@ function settingEntry(
     atMs,
     timeZone: "Europe/Paris",
   };
+}
+
+function walkAwayEntry(site: string, atMs: number): WalkAwayHistoryEntry {
+  return { kind: "walk_away", id: `hit-${String(atMs)}`, site, atMs, timeZone: "Europe/Paris" };
 }
 
 /** `hour`:00 on March 14, 2026 in Paris (UTC+1). */
@@ -212,6 +217,30 @@ describe("HistoryApp", () => {
       "Paused Detour2:00 PM",
       "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Got what I came for",
       "Started guarding news.org9:00 AM",
+    ]);
+  });
+
+  it("shows Gate hits with no Request as walk-away entries between rows", async () => {
+    mocks.sendMessage.mockResolvedValueOnce(
+      historyReply([
+        {
+          day: "2026-03-14",
+          entries: [
+            walkAwayEntry("news.org", parisTime(16)),
+            requestEntry(),
+            walkAwayEntry("example.com", parisTime(9)),
+          ],
+        },
+      ]),
+    );
+
+    renderHistory();
+
+    const day = await screen.findByRole("region", { name: "Saturday, March 14, 2026" });
+    expect(rowTexts(day)).toEqual([
+      "Walked away from news.org4:00 PM",
+      "example.com10:00 AMcheck one thing5 min · Granted · Opened at 10:00 AM · Unanswered",
+      "Walked away from example.com9:00 AM",
     ]);
   });
 

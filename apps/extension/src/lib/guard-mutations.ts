@@ -134,7 +134,12 @@ export async function removeGuardedSite(
  */
 export async function grantDomainAccess(
   ctx: StepContext,
-  input: { readonly domain: string; readonly durationMinutes: number; readonly reason: string },
+  input: {
+    readonly domain: string;
+    readonly durationMinutes: number;
+    readonly reason: string;
+    readonly gateHitId?: string;
+  },
 ): Promise<Result<AccessResult, ReconcileError>> {
   const host = normalizeDomain(input.domain);
   if (!host.ok) return host;
@@ -161,7 +166,7 @@ export async function grantDomainAccess(
         minutes: input.durationMinutes,
         reason,
         decision: "grant",
-        gateHitId: null,
+        gateHitId: input.gateHitId ?? null,
       }),
       newEvent(clock, {
         ...scoped,
