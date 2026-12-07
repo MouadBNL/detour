@@ -136,3 +136,9 @@ export const historyQueryOptions = queryOptions<readonly HistoryDay[], Extension
   queryKey: ["extension", "history"],
   queryFn: async () => unwrapForQuery(await fetchHistory()),
 });
+
+/** Deletes the whole history except the Access windows open right now. */
+export async function clearHistoryMutationFn(): Promise<Result<undefined, ExtensionApiError>> {
+  const reply = await request({ type: "clear_history" }, "history_cleared");
+  return reply.ok ? ok(undefined) : reply;
+}
