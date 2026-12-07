@@ -33,11 +33,19 @@ describe("parseExtensionMessage", () => {
     expect(parseExtensionMessage(grant({ reason: `  ${"x".repeat(300)}  ` }))).not.toBeNull();
   });
 
-  it("parses submit_followup without a client-supplied domain", () => {
+  it("parses submit_follow_up without a client-supplied domain", () => {
     expect(
-      parseExtensionMessage({ type: "submit_followup", domain: "evil.com", verdict: "drifted" }),
-    ).toEqual({ type: "submit_followup", verdict: "drifted" });
-    expect(parseExtensionMessage({ type: "submit_followup", verdict: "maybe" })).toBeNull();
+      parseExtensionMessage({ type: "submit_follow_up", domain: "evil.com", followUp: "drifted" }),
+    ).toEqual({ type: "submit_follow_up", followUp: "drifted" });
+    expect(parseExtensionMessage({ type: "submit_follow_up", followUp: "maybe" })).toBeNull();
+    // Extra time has its own message; it is not a Follow-up.
+    expect(parseExtensionMessage({ type: "submit_follow_up", followUp: "wrapup_2m" })).toBeNull();
+  });
+
+  it("parses take_extra_time without a client-supplied domain", () => {
+    expect(parseExtensionMessage({ type: "take_extra_time", domain: "evil.com" })).toEqual({
+      type: "take_extra_time",
+    });
   });
 
   it.each([

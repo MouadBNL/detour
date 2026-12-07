@@ -8,29 +8,31 @@ import {
   SESSION_ALLOW_PRIORITY,
   SESSION_ALLOW_RULE_BASE_ID,
 } from "./dnr-projection.ts";
-import { DEFAULT_GUARD_STATE, normalizeDomain, type GuardState } from "./guard-state.ts";
+import { normalizeDomain } from "./guard-state.ts";
+import { EMPTY_GUARD_STATE, type GuardState } from "./guard-view.ts";
 
 describe("projectDnrRules", () => {
   it("projects dynamic redirect rules and higher-priority session allow rules for chrome and firefox", () => {
     const state: GuardState = {
       paused: false,
       sites: [{ domain: "example.com" }, { domain: "news.ycombinator.com" }],
-      grants: [
+      accessWindows: [
         {
-          domain: "example.com",
+          requestId: "r1",
+          site: "example.com",
           reason: "check one doc",
-          grantedAtMs: 1_000,
-          expiresAtMs: 301_000,
+          startMs: 1_000,
+          endMs: 301_000,
         },
         {
-          domain: "news.ycombinator.com",
-          reason: "expired grant",
-          grantedAtMs: 1_000,
-          expiresAtMs: 2_000,
+          requestId: "r2",
+          site: "news.ycombinator.com",
+          reason: "ended window",
+          startMs: 1_000,
+          endMs: 2_000,
         },
       ],
-      lastExpired: [],
-      pendingSweepDomains: [],
+      pendingTabSweeps: [],
     };
 
     const chromeProjection = projectDnrRules(
@@ -92,7 +94,7 @@ describe("projectDnrRules", () => {
 
   it("removes dynamic redirect rules when paused", () => {
     const pausedState: GuardState = {
-      ...DEFAULT_GUARD_STATE,
+      ...EMPTY_GUARD_STATE,
       paused: true,
       sites: [{ domain: "example.com" }],
     };

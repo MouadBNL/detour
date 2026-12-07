@@ -8,6 +8,8 @@ export type RuntimeError = {
 };
 
 export type BackgroundHandlers = {
+  /** The extension was installed or updated (or the browser was). */
+  readonly onInstalled: () => Promise<void>;
   readonly onLifecycleTrigger: (reason: string) => Promise<void>;
   readonly onAlarm: (alarmName: string) => Promise<void>;
   readonly onMessage: (
@@ -57,7 +59,7 @@ export async function sendExtensionMessage(
  */
 export function registerBackgroundListeners(handlers: BackgroundHandlers): void {
   browser.runtime.onInstalled.addListener(() => {
-    void handlers.onLifecycleTrigger("onInstalled");
+    void handlers.onInstalled();
   });
 
   browser.runtime.onStartup.addListener(() => {
