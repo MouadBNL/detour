@@ -29,6 +29,7 @@ function requestEntry(overrides: Partial<RequestHistoryEntry> = {}): RequestHist
     reason: "check one thing",
     minutes: 5,
     decision: "grant",
+    gateHitAtMs: null,
     // 10:00 in Paris.
     atMs: Date.UTC(2026, 2, 14, 9, 0),
     timeZone: "Europe/Paris",

@@ -280,6 +280,8 @@ describe("list history", () => {
     expect(await outline(background)).toEqual([
       ["2026-03-14", ["request: after the Gate", "site_added: example.com"]],
     ]);
+    const [day] = await listHistory(background);
+    expect(day?.entries[0]).toMatchObject({ kind: "request", gateHitAtMs: start + MINUTE });
   });
 
   it("records a Gate hit only for a guarded site", async () => {

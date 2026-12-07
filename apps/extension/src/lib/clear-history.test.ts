@@ -98,6 +98,37 @@ describe("clear history", () => {
     expect(await outline(background, now)).toEqual(["request: headlines"]);
   });
 
+  it("keeps the Gate hit the open Access window's Request was made from", async () => {
+    const background = createTestBackground();
+    await guard(background, "example.com", at(START));
+    const hit = await send(
+      background,
+      { type: "record_gate_hit", domain: "example.com" },
+      at(START + MINUTE),
+    );
+    assert(hit.ok && hit.type === "gate_hit_recorded", JSON.stringify(hit));
+    await send(
+      background,
+      {
+        type: "grant_access",
+        domain: "example.com",
+        durationMinutes: 30,
+        reason: "after the Gate",
+        gateHitId: hit.gateHitId,
+      },
+      at(START + 2 * MINUTE),
+    );
+    const now = at(START + 5 * MINUTE);
+
+    await clearHistory(background, now);
+
+    const reply = await send(background, { type: "list_history" }, now);
+    assert(reply.ok && reply.type === "history", JSON.stringify(reply));
+    expect(reply.days.flatMap((day) => day.entries)).toMatchObject([
+      { kind: "request", reason: "after the Gate", gateHitAtMs: START + MINUTE },
+    ]);
+  });
+
   it("keeps guarded sites, the open Access window and DNR rules as they were", async () => {
     const background = createTestBackground();
     await seedHistory(background);
