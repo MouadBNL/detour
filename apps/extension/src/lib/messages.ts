@@ -1,6 +1,7 @@
 import type { EndedAccessWindow } from "./access-windows.ts";
 import { MAX_REASON_LENGTH } from "./form-schemas.ts";
 import type { GuardState } from "./guard-view.ts";
+import type { HistoryDay } from "./history.ts";
 
 /** Longest pass a `grant_access` message may request. */
 const MAX_GRANT_MINUTES = 240;
@@ -41,7 +42,8 @@ export type ExtensionMessage =
     }
   | { readonly type: "reconcile_now"; readonly expiredAction?: ExpiredTabAction }
   | { readonly type: "get_expiry_context" }
-  | { readonly type: "submit_followup"; readonly verdict: FollowupVerdict };
+  | { readonly type: "submit_followup"; readonly verdict: FollowupVerdict }
+  | { readonly type: "list_history" };
 
 export type ExtensionResponse =
   | { readonly ok: true; readonly type: "status"; readonly status: ExtensionStatus }
@@ -63,6 +65,7 @@ export type ExtensionResponse =
       readonly domain: string;
       readonly verdict: FollowupVerdict;
     }
+  | { readonly ok: true; readonly type: "history"; readonly days: readonly HistoryDay[] }
   | { readonly ok: false; readonly errorType: string; readonly message: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -123,6 +126,8 @@ export function parseExtensionMessage(raw: unknown): ExtensionMessage | null {
       const verdict = raw["verdict"];
       return isFollowupVerdict(verdict) ? { type: "submit_followup", verdict } : null;
     }
+    case "list_history":
+      return { type: "list_history" };
     default:
       return null;
   }

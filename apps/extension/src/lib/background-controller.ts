@@ -15,6 +15,7 @@ import {
   takeExtraTime,
 } from "./guard-mutations.ts";
 import { extractWebHostname } from "./guard-state.ts";
+import { buildHistory } from "./history.ts";
 import {
   parseExtensionMessage,
   type ExtensionMessage,
@@ -67,7 +68,14 @@ function statusReply(result: Result<ReconcileResult, ReconcileError>): Extension
 
 type PrivilegedMessage = Exclude<
   ExtensionMessage,
-  { readonly type: "get_status" | "reconcile_now" | "get_expiry_context" | "submit_followup" }
+  {
+    readonly type:
+      | "get_status"
+      | "reconcile_now"
+      | "get_expiry_context"
+      | "submit_followup"
+      | "list_history";
+  }
 >;
 
 async function dispatchMutation(
@@ -140,6 +148,13 @@ async function submitFollowup(
   return { ok: true, type: "followup_recorded", domain: senderHost, verdict };
 }
 
+/** The whole history, built from the event log, newest first. */
+async function listHistory(db: DetourDb): Promise<ExtensionResponse> {
+  const records = await readGuardRecords(db);
+  if (!records.ok) return formatError(records.error);
+  return { ok: true, type: "history", days: buildHistory(records.value.events) };
+}
+
 /** Handles a message whose sender is authorized, once the database is open. */
 function dispatchWithDatabase(
   db: DetourDb,
@@ -150,6 +165,7 @@ function dispatchWithDatabase(
   const ctx: StepContext = { db, clock };
   if (message.type === "get_expiry_context") return resolveExpiryContext(db, sender, clock);
   if (message.type === "submit_followup") return submitFollowup(ctx, message.verdict, sender);
+  if (message.type === "list_history") return listHistory(db);
   return dispatchMutation(ctx, message);
 }
 
