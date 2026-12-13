@@ -4,7 +4,9 @@ import {
   contentSender,
   createTestBackground,
   extensionSender,
+  storedEvents,
 } from "../testing/background-harness.ts";
+import { abortEventWrite, freshIdbFactory } from "../testing/fake-indexeddb.ts";
 import { mockState, resetBrowserMocks } from "../testing/browser-mocks.ts";
 
 vi.mock("./dnr.adapter.ts", () => import("../testing/browser-mocks.ts").then((m) => m.dnrMock));
@@ -25,15 +27,15 @@ const TAB_URL = "https://www.example.com/recipes";
 type TestBackground = ReturnType<typeof createTestBackground>;
 
 /** A background guarding example.com, with a 2-minute Request made at `START`. */
-async function backgroundWithWindow(reason = "one recipe") {
-  const background = createTestBackground();
+async function backgroundWithWindow(factory = freshIdbFactory()) {
+  const background = createTestBackground(factory);
   await background.handleMessage(
     { type: "add_site", domain: "example.com" },
     extensionSender(),
     at(START - MINUTE),
   );
   const granted = await background.handleMessage(
-    { type: "grant_access", domain: "example.com", durationMinutes: 2, reason },
+    { type: "grant_access", domain: "example.com", durationMinutes: 2, reason: "one recipe" },
     extensionSender(),
     at(START),
   );
@@ -56,6 +58,51 @@ async function requestRows(background: TestBackground) {
   assert(reply.ok && reply.type === "history", JSON.stringify(reply));
   return reply.days.flatMap((day) => day.entries.filter((entry) => entry.kind === "request"));
 }
+
+describe("Request recovery", () => {
+  beforeEach(resetBrowserMocks);
+
+  it("rebuilds the allow rule without replaying the saved Request", async () => {
+    const factory = freshIdbFactory();
+    const background = createTestBackground(factory);
+    await background.handleMessage(
+      { type: "add_site", domain: "example.com" },
+      extensionSender(),
+      at(START - MINUTE),
+    );
+    mockState.failSessionSync = true;
+    const reply = await background.handleMessage(
+      { type: "grant_access", domain: "example.com", durationMinutes: 5, reason: "one recipe" },
+      extensionSender(),
+      at(START),
+    );
+    expect(reply).toEqual({
+      ok: false,
+      errorType: "dnr_failed",
+      message: "DNR updateSessionRules failed.",
+    });
+    const restarted = createTestBackground(factory);
+    expect(await restarted.reconcile(at(START + 30_000))).toMatchObject({
+      ok: false,
+      error: { stage: "session_rules", initialCommitted: true },
+    });
+    mockState.failSessionSync = false;
+    const recovered = await restarted.handleMessage(
+      { type: "reconcile_now" },
+      extensionSender(),
+      at(START + MINUTE),
+    );
+    assert(recovered.ok && recovered.type === "status");
+    expect(recovered.status.state.accessWindows).toMatchObject([
+      { site: "example.com", startMs: START, endMs: START + 5 * MINUTE },
+    ]);
+    expect(mockState.sessionRules).toHaveLength(1);
+    expect(mockState.alarmWhenMs).toBe(START + 5 * MINUTE);
+    expect(await requestRows(restarted)).toMatchObject([
+      { reason: "one recipe", openedAtMs: START },
+    ]);
+  });
+});
 
 describe("Follow-ups", () => {
   beforeEach(resetBrowserMocks);
@@ -184,6 +231,51 @@ describe("Exit hits", () => {
     ]);
   });
 
+  it("retries a failed sweep commit without inventing an Exit hit for a tab already at the Gate", async () => {
+    const factory = freshIdbFactory();
+    const background = await backgroundWithWindow(factory);
+    mockState.openTabs = [{ id: 42, url: TAB_URL }];
+    const end = START + 2 * MINUTE;
+    const retryAt = end + 30_000;
+    abortEventWrite("exit_hit");
+    const failed = await background.reconcile(at(end), { expiredAction: "redirect" });
+    expect(failed).toMatchObject({
+      ok: false,
+      error: {
+        stage: "sweep_commit",
+        initialCommitted: true,
+        type: "storage_failed",
+        operation: "commit",
+        cause: { name: "AbortError" },
+      },
+    });
+    expect(mockState.injectedTabIds).toEqual([]);
+    const [redirect] = mockState.redirectedTabs;
+    assert(redirect && redirect.tabId === 42);
+    expect(mockState.sessionRules).toEqual([]);
+    expect(mockState.alarmWhenMs).toBe(retryAt);
+    const status = await background.handleMessage(
+      { type: "get_status" },
+      extensionSender(),
+      at(end),
+    );
+    assert(status.ok && status.type === "status");
+    expect(status.status.state.pendingTabSweeps).toEqual(["example.com"]);
+    const committed = await storedEvents(factory);
+    expect(committed.filter((event) => event.type === "access_window_ended")).toMatchObject([
+      { endedAtMs: end },
+    ]);
+    expect(committed.filter((event) => event.type === "exit_hit")).toEqual([]);
+
+    mockState.openTabs = [{ id: redirect.tabId, url: redirect.url }];
+    const retried = await background.reconcile(at(retryAt));
+    assert(retried.ok);
+    expect(retried.value.sweptTabIds).toEqual([]);
+    expect(retried.value.status.state.pendingTabSweeps).toEqual([]);
+    expect(mockState.alarmWhenMs).toBeNull();
+    expect(await storedEvents(factory)).toEqual(committed);
+  });
+
   it("records no Exit hit when no tab is open on the site", async () => {
     const background = await backgroundWithWindow();
     mockState.openTabs = [{ id: 99, url: "https://other.org/" }];
@@ -194,21 +286,61 @@ describe("Exit hits", () => {
     expect(await requestRows(background)).toMatchObject([{ exitHits: [] }]);
   });
 
-  it("records the Exit hit once a tab that could not be gated is retried", async () => {
+  it("keeps status consistent with storage when all sites fail in reverse order", async () => {
     const background = await backgroundWithWindow();
-    mockState.openTabs = [{ id: 42, url: TAB_URL }];
+    const send = (message: unknown) =>
+      background.handleMessage(message, extensionSender(), at(START + MINUTE));
+    await send({ type: "add_site", domain: "news.org" });
+    await send({ type: "grant_access", domain: "news.org", durationMinutes: 1, reason: "news" });
+    mockState.openTabs = [
+      { id: 99, url: "https://news.org/" },
+      { id: 42, url: TAB_URL },
+    ];
     mockState.failInjection = true;
     mockState.failRedirect = true;
-    await background.reconcile(at(START + 2 * MINUTE));
-    expect(await requestRows(background)).toMatchObject([{ exitHits: [] }]);
+    const now = at(START + 2 * MINUTE);
+    const partial = await background.reconcile(now);
+    assert(partial.ok);
+    const saved = await background.handleMessage({ type: "get_status" }, extensionSender(), now);
+    assert(saved.ok && saved.type === "status");
+    expect(saved.status.state.pendingTabSweeps).toHaveLength(2);
+    expect(partial.value.status).toEqual(saved.status);
+  });
 
-    mockState.failInjection = false;
-    mockState.failRedirect = false;
-    await background.reconcile(at(START + 3 * MINUTE));
-    await background.reconcile(at(START + 4 * MINUTE));
+  it("keeps the whole site pending for one unreachable tab and completes other sites", async () => {
+    const background = await backgroundWithWindow();
+    const send = (message: unknown) =>
+      background.handleMessage(message, extensionSender(), at(START));
+    await send({ type: "add_site", domain: "news.org" });
+    await send({ type: "grant_access", domain: "news.org", durationMinutes: 2, reason: "news" });
+    mockState.openTabs = [
+      { id: 42, url: TAB_URL },
+      { id: 43, url: "https://example.com/other" },
+      { id: 99, url: "https://news.org/" },
+    ];
+    mockState.unreachableTabId = 43;
+    const partial = await background.reconcile(at(START + 2 * MINUTE));
+    assert(partial.ok);
+    expect(partial.value.sweptTabIds).toEqual([42, 99]);
+    expect(partial.value.status.state.pendingTabSweeps).toEqual(["example.com"]);
+    expect(mockState.alarmWhenMs).toBe(START + 2 * MINUTE + 30_000);
+    const initial = await requestRows(background);
+    expect(initial.find((row) => row.site === "example.com")?.exitHits).toEqual([]);
+    expect(initial.find((row) => row.site === "news.org")?.exitHits).toEqual([
+      { atMs: START + 2 * MINUTE, via: "dialog" },
+    ]);
 
-    expect(await requestRows(background)).toMatchObject([
-      { exitHits: [{ atMs: START + 3 * MINUTE, via: "dialog" }] },
+    mockState.unreachableTabId = null;
+    const retry = await background.reconcile(at(START + 3 * MINUTE));
+    assert(retry.ok);
+    expect(retry.value.status.state.pendingTabSweeps).toEqual([]);
+    assert((await background.reconcile(at(START + 4 * MINUTE))).ok);
+    const recovered = await requestRows(background);
+    expect(recovered.find((row) => row.site === "example.com")?.exitHits).toEqual([
+      { atMs: START + 3 * MINUTE, via: "dialog" },
+    ]);
+    expect(recovered.find((row) => row.site === "news.org")?.exitHits).toEqual([
+      { atMs: START + 2 * MINUTE, via: "dialog" },
     ]);
   });
 });

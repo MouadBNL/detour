@@ -19,9 +19,8 @@ function openWindowEvents(events: readonly DetourEvent[], nowMs: number): Set<st
 
 /**
  * Deletes every event except those of the Access windows open right now (with the Gate hit each
- * one's Request was made from). Settings and secrets are untouched, so nothing is unblocked or
- * re-blocked. Windows that are over are recorded (and their tabs swept) first, so clearing never
- * skips the end of a window.
+ * one's Request was made from). Reconciliation must succeed first. It can leave a site pending
+ * for a retry because deleting events leaves the sweep settings and alarm intact.
  */
 export async function clearHistory(ctx: StepContext): Promise<ExtensionResponse> {
   const reconciled = await reconcile(ctx);

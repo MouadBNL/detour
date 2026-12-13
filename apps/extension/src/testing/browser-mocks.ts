@@ -18,6 +18,7 @@ export type BrowserMockState = {
   injectedTabIds: number[];
   redirectedTabs: { readonly tabId: number; readonly url: string }[];
   failInjection: boolean;
+  unreachableTabId: number | null;
   failRedirect: boolean;
   failQuery: boolean;
   failSessionSync: boolean;
@@ -33,6 +34,7 @@ export const mockState: BrowserMockState = {
   injectedTabIds: [],
   redirectedTabs: [],
   failInjection: false,
+  unreachableTabId: null,
   failRedirect: false,
   failQuery: false,
   failSessionSync: false,
@@ -91,12 +93,14 @@ export const tabsMock = {
     mockState.failQuery ? tabsFailure("tabs.query") : ok(mockState.openTabs),
   ),
   injectExpiryOverlay: vi.fn<(tabId: number) => Promise<unknown>>(async (tabId) => {
-    if (mockState.failInjection) return tabsFailure("scripting.executeScript");
+    if (mockState.failInjection || tabId === mockState.unreachableTabId)
+      return tabsFailure("scripting.executeScript");
     mockState.injectedTabIds.push(tabId);
     return ok(undefined);
   }),
   redirectTab: vi.fn<(tabId: number, url: string) => Promise<unknown>>(async (tabId, url) => {
-    if (mockState.failRedirect) return tabsFailure("tabs.update");
+    if (mockState.failRedirect || tabId === mockState.unreachableTabId)
+      return tabsFailure("tabs.update");
     mockState.redirectedTabs.push({ tabId, url });
     return ok(undefined);
   }),
@@ -115,6 +119,7 @@ export function resetBrowserMocks(): void {
     injectedTabIds: [],
     redirectedTabs: [],
     failInjection: false,
+    unreachableTabId: null,
     failRedirect: false,
     failQuery: false,
     failSessionSync: false,

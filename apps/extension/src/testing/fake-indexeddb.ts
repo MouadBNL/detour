@@ -10,6 +10,8 @@ import {
   IDBRequest,
   IDBTransaction,
 } from "fake-indexeddb";
+import { onTestFinished, vi } from "vite-plus/test";
+import type { DetourEvent } from "../lib/events.ts";
 
 /**
  * `idb` checks values with `instanceof IDBRequest`, `IDBDatabase`… against globals, which Node
@@ -72,5 +74,33 @@ export function putRawEvent(
         resolve();
       });
     });
+  });
+}
+
+/** Abort the entire transaction after IndexedDB accepts the specified event. */
+export function abortEventWrite(type: DetourEvent["type"]): void {
+  const spy = vi.spyOn(IDBObjectStore.prototype, "add");
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
+  spy.mockImplementationOnce(function write(
+    this: IDBObjectStore,
+    value: unknown,
+    key?: IDBValidKey,
+  ) {
+    // The one-shot mock is consumed. Run the real add and rearm only for an unrelated event.
+    const request = this.add(value, key);
+    if (
+      this.name === "events" &&
+      typeof value === "object" &&
+      value !== null &&
+      "type" in value &&
+      value.type === type
+    ) {
+      request.addEventListener("success", () => this.transaction.abort());
+    } else {
+      spy.mockImplementationOnce(write);
+    }
+    return request;
   });
 }

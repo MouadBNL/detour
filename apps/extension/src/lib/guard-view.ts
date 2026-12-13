@@ -1,9 +1,5 @@
-import {
-  collectAccessWindows,
-  openAccessWindows,
-  type OpenAccessWindow,
-} from "./access-windows.ts";
-import type { GuardRecords } from "./db.adapter.ts";
+import { type AccessWindow, openAccessWindows, type OpenAccessWindow } from "./access-windows.ts";
+import type { Settings } from "./settings.ts";
 import type { GuardedSite } from "./guard-state.ts";
 
 /** What is guarded right now, derived from committed settings and the event log. */
@@ -24,12 +20,16 @@ export const EMPTY_GUARD_STATE: GuardState = {
 };
 
 /** Guarded sites, pause, open Access windows (from the log) and pending sweeps at `nowMs`. */
-export function deriveGuardState(records: GuardRecords, nowMs: number): GuardState {
+export function deriveGuardState(
+  settings: Settings,
+  windows: readonly AccessWindow[],
+  nowMs: number,
+): GuardState {
   return {
-    paused: records.settings.paused,
-    sites: records.settings.guardedSites,
-    accessWindows: openAccessWindows(collectAccessWindows(records.events), nowMs),
-    pendingTabSweeps: records.settings.pendingTabSweeps,
+    paused: settings.paused,
+    sites: settings.guardedSites,
+    accessWindows: openAccessWindows(windows, nowMs),
+    pendingTabSweeps: settings.pendingTabSweeps,
   };
 }
 
