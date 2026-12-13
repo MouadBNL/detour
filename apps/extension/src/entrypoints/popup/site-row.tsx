@@ -1,7 +1,7 @@
 import { Button } from "@detour/ui";
 import { AlertTriangle, Trash2 } from "lucide-react";
 import { describeExtensionApiError } from "../../lib/extension-api.ts";
-import type { GuardedSiteStatus } from "../../lib/messages.ts";
+import type { GuardedSiteStatus } from "../../lib/guard-state.ts";
 import {
   beginRegrant,
   useRegrantSite,

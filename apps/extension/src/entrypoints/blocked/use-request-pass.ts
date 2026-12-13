@@ -2,7 +2,7 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import type { z } from "zod";
 import type { BlockedTarget } from "../../lib/blocked-target.ts";
-import { requestPassAccess } from "../../lib/extension-api.ts";
+import { makeRequest } from "../../lib/extension-api.ts";
 import { requestPassFormSchema } from "../../lib/form-schemas.ts";
 
 type RequestPassValues = z.input<typeof requestPassFormSchema>;
@@ -12,13 +12,13 @@ const DEFAULT_VALUES: RequestPassValues = { duration: "5", reason: "" };
 export type PassOutcome = {
   readonly minutes: number;
   readonly reason: string;
-  readonly installed: Awaited<ReturnType<typeof requestPassAccess>>;
+  readonly installed: Awaited<ReturnType<typeof makeRequest>>;
 };
 
 async function requestPass(target: BlockedTarget, values: RequestPassValues): Promise<PassOutcome> {
   const reason = values.reason.trim();
   const minutes = Number(values.duration);
-  const installed = await requestPassAccess({
+  const installed = await makeRequest({
     domain: target.host,
     durationMinutes: minutes,
     reason,
@@ -27,8 +27,8 @@ async function requestPass(target: BlockedTarget, values: RequestPassValues): Pr
 }
 
 /**
- * The blocked page's "request a pass" form: Zod validation on submit, then `grant_access`.
- * Navigates to the target only once the background worker has installed the allow rule.
+ * The Gate's Request form: Zod validation on submit, then `grant_access`. Navigates to the target
+ * only once the background worker has opened the Access window.
  */
 export function useRequestPass(target: BlockedTarget, navigate: (href: string) => void) {
   const mutation = useMutation({

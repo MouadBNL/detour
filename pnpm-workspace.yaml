@@ -52,6 +52,9 @@ catalog:
   "@testing-library/react": ^16.3.3
   "@testing-library/user-event": ^14.6.8
   happy-dom: ^21.0.4
+  # Extension storage (ADR 0005): IndexedDB wrapper and its in-memory test double.
+  fake-indexeddb: ^6.2.8
+  idb: ^8.0.4
   # End-to-end browser suite (e2e/, `pnpm e2e`; docs/testing.md).
   "@playwright/test": 1.64.1
 

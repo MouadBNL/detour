@@ -1,4 +1,4 @@
-import type { GuardedSiteStatus } from "../../lib/messages.ts";
+import type { GuardedSiteStatus } from "../../lib/guard-state.ts";
 import { SiteRow } from "./site-row.tsx";
 
 type SiteListProps = {

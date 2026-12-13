@@ -1,29 +1,32 @@
+import type { EndedAccessWindow } from "./access-windows.ts";
+import { isFollowUp, type FollowUp } from "./follow-up.ts";
 import { MAX_REASON_LENGTH } from "./form-schemas.ts";
-import type { ExpiredGrantContext, GuardState } from "./guard-state.ts";
+import type { ExtensionFailure } from "./background-errors.ts";
+import type { GuardedSiteStatus } from "./guard-state.ts";
+import type { GuardState } from "./guard-view.ts";
 
-/** Longest pass a `grant_access` message may request. */
+/** Longest Access window a Request may ask for. */
 const MAX_GRANT_MINUTES = 240;
 
-export type StorageAccessStatus = "enforced" | "unsupported";
-
-export type FollowupVerdict = "worth_it" | "drifted" | "not_worth_it" | "wrapup_2m";
+/** Whether the background could open its IndexedDB (not in Firefox permanent private browsing). */
+export type DatabaseStatus = "available" | "unavailable";
 
 export type ExpiredTabAction = "overlay" | "redirect";
 
-export type HostAccessStatus = "granted" | "revoked";
-
-export type GuardedSiteStatus = {
-  readonly domain: string;
-  readonly hostAccess: HostAccessStatus;
-};
-
 export type ExtensionStatus = {
+  readonly database: DatabaseStatus;
   readonly state: GuardState;
   readonly sites: readonly GuardedSiteStatus[];
-  readonly storageAccess: StorageAccessStatus;
   readonly dynamicRuleCount: number;
   readonly sessionRuleCount: number;
   readonly nextAlarmAtMs: number | null;
+};
+
+/** A Request as the Gate makes it: the site, how many minutes and why. */
+export type RequestInput = {
+  readonly domain: string;
+  readonly durationMinutes: number;
+  readonly reason: string;
 };
 
 export type ExtensionMessage =
@@ -31,15 +34,11 @@ export type ExtensionMessage =
   | { readonly type: "set_paused"; readonly paused: boolean }
   | { readonly type: "add_site"; readonly domain: string }
   | { readonly type: "remove_site"; readonly domain: string }
-  | {
-      readonly type: "grant_access";
-      readonly domain: string;
-      readonly durationMinutes: number;
-      readonly reason: string;
-    }
+  | ({ readonly type: "grant_access" } & RequestInput)
   | { readonly type: "reconcile_now"; readonly expiredAction?: ExpiredTabAction }
   | { readonly type: "get_expiry_context" }
-  | { readonly type: "submit_followup"; readonly verdict: FollowupVerdict };
+  | { readonly type: "take_extra_time" }
+  | { readonly type: "submit_follow_up"; readonly followUp: FollowUp };
 
 export type ExtensionResponse =
   | { readonly ok: true; readonly type: "status"; readonly status: ExtensionStatus }
@@ -53,29 +52,47 @@ export type ExtensionResponse =
   | {
       readonly ok: true;
       readonly type: "expiry_context";
-      readonly context: ExpiredGrantContext | null;
+      readonly context: EndedAccessWindow | null;
     }
   | {
       readonly ok: true;
-      readonly type: "followup_recorded";
+      readonly type: "extra_time_added";
       readonly domain: string;
-      readonly verdict: FollowupVerdict;
+      /** The window's new end, with the Extra time. */
+      readonly endMs: number;
     }
-  | { readonly ok: false; readonly errorType: string; readonly message: string };
+  | {
+      readonly ok: true;
+      readonly type: "follow_up_recorded";
+      readonly domain: string;
+      readonly followUp: FollowUp;
+    }
+  | ExtensionFailure;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function isFollowupVerdict(value: unknown): value is FollowupVerdict {
-  return (
-    value === "worth_it" || value === "drifted" || value === "not_worth_it" || value === "wrapup_2m"
-  );
-}
-
-/** True when `minutes` is a finite pass length between 1 and `MAX_GRANT_MINUTES`. */
+/** True when `minutes` is a finite Request length between 1 and `MAX_GRANT_MINUTES`. */
 export function isValidGrantDuration(minutes: number): boolean {
   return Number.isFinite(minutes) && minutes >= 1 && minutes <= MAX_GRANT_MINUTES;
+}
+
+/** Validates a `grant_access` payload: a Request's minutes and its reason. */
+function parseGrantAccess(raw: Record<string, unknown>): ExtensionMessage | null {
+  const domain = raw["domain"];
+  const durationMinutes = raw["durationMinutes"];
+  const reason = raw["reason"];
+  if (
+    typeof domain !== "string" ||
+    typeof durationMinutes !== "number" ||
+    typeof reason !== "string" ||
+    !isValidGrantDuration(durationMinutes) ||
+    reason.trim().length > MAX_REASON_LENGTH
+  ) {
+    return null;
+  }
+  return { type: "grant_access", domain, durationMinutes, reason };
 }
 
 /** Validates an untrusted runtime message payload into a typed `ExtensionMessage`. */
@@ -94,21 +111,8 @@ export function parseExtensionMessage(raw: unknown): ExtensionMessage | null {
       return typeof raw["domain"] === "string"
         ? { type: "remove_site", domain: raw["domain"] }
         : null;
-    case "grant_access": {
-      const domain = raw["domain"];
-      const durationMinutes = raw["durationMinutes"];
-      const reason = raw["reason"];
-      if (
-        typeof domain !== "string" ||
-        typeof durationMinutes !== "number" ||
-        typeof reason !== "string" ||
-        !isValidGrantDuration(durationMinutes) ||
-        reason.trim().length > MAX_REASON_LENGTH
-      ) {
-        return null;
-      }
-      return { type: "grant_access", domain, durationMinutes, reason };
-    }
+    case "grant_access":
+      return parseGrantAccess(raw);
     case "reconcile_now": {
       const action = raw["expiredAction"];
       return action === "overlay" || action === "redirect"
@@ -117,9 +121,11 @@ export function parseExtensionMessage(raw: unknown): ExtensionMessage | null {
     }
     case "get_expiry_context":
       return { type: "get_expiry_context" };
-    case "submit_followup": {
-      const verdict = raw["verdict"];
-      return isFollowupVerdict(verdict) ? { type: "submit_followup", verdict } : null;
+    case "take_extra_time":
+      return { type: "take_extra_time" };
+    case "submit_follow_up": {
+      const followUp = raw["followUp"];
+      return isFollowUp(followUp) ? { type: "submit_follow_up", followUp } : null;
     }
     default:
       return null;

@@ -1,7 +1,6 @@
 import { fromPromise, ok, type Result } from "@detour/result";
 import { browser } from "wxt/browser";
-import { domainToOriginPatterns, type GuardedSite } from "./guard-state.ts";
-import type { GuardedSiteStatus } from "./messages.ts";
+import { domainToOriginPatterns, type GuardedSite, type GuardedSiteStatus } from "./guard-state.ts";
 
 export type PermissionsError = {
   readonly type: "permissions_failed";
