@@ -1,6 +1,7 @@
 import { err, ok } from "@detour/result";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type {
   HistoryDay,
@@ -84,6 +85,20 @@ function rowTexts(day: HTMLElement) {
   return within(day)
     .getAllByRole("listitem")
     .map((item) => item.textContent);
+}
+
+/** Answers `list_history` from `days` (emptied once cleared) and `clear_history` with `cleared`. */
+function serveHistory(cleared: ExtensionResponse = { ok: true, type: "history_cleared" }) {
+  let days: readonly HistoryDay[] = [{ day: "2026-03-14", entries: [requestEntry()] }];
+  mocks.sendMessage.mockImplementation(async (message) => {
+    if (message.type !== "clear_history") return historyReply(days);
+    if (cleared.ok) days = [];
+    return ok(cleared);
+  });
+}
+
+function clearRequests() {
+  return mocks.sendMessage.mock.calls.filter(([message]) => message.type === "clear_history");
 }
 
 describe("HistoryApp", () => {
@@ -267,5 +282,50 @@ describe("HistoryApp", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Could not load your history. Could not reach the Detour background worker.",
     );
+  });
+
+  describe("clear all history", () => {
+    it("asks for confirmation, and Cancel keeps everything", async () => {
+      serveHistory();
+      renderHistory();
+
+      await userEvent.click(await screen.findByRole("button", { name: "Clear all history" }));
+      expect(screen.getByText("Delete your whole history? This can't be undone.")).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      expect(clearRequests()).toEqual([]);
+      expect(screen.queryByRole("button", { name: "Clear history" })).toBeNull();
+      expect(screen.getByRole("region", { name: "Saturday, March 14, 2026" })).toBeTruthy();
+    });
+
+    it("clears once confirmed and shows the empty state", async () => {
+      serveHistory();
+      renderHistory();
+
+      await userEvent.click(await screen.findByRole("button", { name: "Clear all history" }));
+      await userEvent.click(screen.getByRole("button", { name: "Clear history" }));
+
+      expect(
+        await screen.findByText(
+          "Nothing here yet. Your Requests and setting changes will show up here, day by day.",
+        ),
+      ).toBeTruthy();
+      expect(clearRequests()).toEqual([[{ type: "clear_history" }]]);
+      expect(screen.queryByRole("region")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Clear all history" })).toBeNull();
+    });
+
+    it("keeps the history and says why when clearing fails", async () => {
+      serveHistory({ ok: false, errorType: "storage_failed", message: "Database delete failed." });
+      renderHistory();
+
+      await userEvent.click(await screen.findByRole("button", { name: "Clear all history" }));
+      await userEvent.click(screen.getByRole("button", { name: "Clear history" }));
+
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "Could not clear your history. Database delete failed.",
+      );
+      expect(screen.getByRole("region", { name: "Saturday, March 14, 2026" })).toBeTruthy();
+    });
   });
 });

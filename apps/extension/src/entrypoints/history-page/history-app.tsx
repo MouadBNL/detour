@@ -3,6 +3,7 @@ import { History } from "lucide-react";
 import { useId } from "react";
 import { describeExtensionApiError } from "../../lib/extension-api.ts";
 import type { HistoryDay } from "../../lib/history.ts";
+import { ClearHistoryControl } from "./clear-history-control.tsx";
 import { describeDay } from "./history-format.ts";
 import { HistoryEntryRow } from "./history-entry-row.tsx";
 import { useHistory } from "./use-history.ts";
@@ -32,6 +33,7 @@ export function HistoryApp() {
         <History className="size-5 text-accent" aria-hidden="true" />
         <h1 className="text-2xl font-semibold">History</h1>
       </header>
+      {days && days.length > 0 ? <ClearHistoryControl /> : null}
       {isPending ? (
         <>
           <p className="sr-only">Loading your history…</p>
