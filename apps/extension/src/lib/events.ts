@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Clock } from "./clock.ts";
+import { FOLLOW_UPS } from "./follow-up.ts";
 import { MAX_REASON_LENGTH } from "./form-schemas.ts";
 
 /** Bumped when an event's stored shape changes; readers reject versions they don't know. */
@@ -21,12 +22,21 @@ const requestScoped = {
   requestId: z.string().min(1),
 };
 
+/** A user's visit to a guarded site that landed on the Gate; its `id` is the Gate hit ID. */
+const gateHitEvent = z.object({
+  ...eventBase,
+  type: z.literal("gate_hit"),
+  site: z.string().min(1),
+});
+
 const requestEvent = z.object({
   ...requestScoped,
   type: z.literal("request"),
   minutes: z.number(),
   reason: z.string().max(MAX_REASON_LENGTH),
   decision: z.literal("grant"),
+  /** The Gate hit this Request was made from; absent when none was recorded. */
+  gateHitId: z.string().optional(),
 });
 
 const accessWindowOpenedEvent = z.object({
@@ -58,6 +68,23 @@ const accessWindowEndedEvent = z.object({
   cause: z.enum(WINDOW_END_CAUSES),
 });
 
+/** How the end-of-window sweep stopped the user: the dialog, or a redirect to the Gate. */
+const EXIT_HIT_VIAS = ["dialog", "redirect"] as const;
+
+export type ExitHitVia = (typeof EXIT_HIT_VIAS)[number];
+
+const exitHitEvent = z.object({
+  ...requestScoped,
+  type: z.literal("exit_hit"),
+  via: z.enum(EXIT_HIT_VIAS),
+});
+
+const followUpEvent = z.object({
+  ...requestScoped,
+  type: z.literal("follow_up"),
+  followUp: z.enum(FOLLOW_UPS),
+});
+
 const settingChangedEvent = z.object({
   ...eventBase,
   type: z.literal("setting_changed"),
@@ -67,10 +94,13 @@ const settingChangedEvent = z.object({
 
 /** Validates one row of the `events` store. */
 export const detourEventSchema = z.discriminatedUnion("type", [
+  gateHitEvent,
   requestEvent,
   accessWindowOpenedEvent,
   extraTimeEvent,
   accessWindowEndedEvent,
+  exitHitEvent,
+  followUpEvent,
   settingChangedEvent,
 ]);
 

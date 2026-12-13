@@ -1,4 +1,5 @@
 import type { Browser } from "wxt/browser";
+import { buildDetourRedirectSearch } from "./blocked-target.ts";
 import type { GuardState } from "./guard-view.ts";
 
 export const DYNAMIC_BLOCK_RULE_BASE_ID = 1000;
@@ -14,9 +15,9 @@ export type DnrProjection = {
   readonly sessionRules: readonly Browser.declarativeNetRequest.Rule[];
 };
 
-/** Builds a direct `blocked.html?url=...` link for fallback tab redirects. */
+/** Builds the Gate link for Detour's own tab redirects, marked so they are not Gate hits. */
 export function buildBlockedRedirectUrl(blockedPageUrl: string, targetUrl: string): string {
-  return `${blockedPageUrl}?url=${encodeURIComponent(targetUrl)}`;
+  return `${blockedPageUrl}${buildDetourRedirectSearch(targetUrl)}`;
 }
 
 /**

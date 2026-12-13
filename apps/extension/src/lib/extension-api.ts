@@ -1,6 +1,7 @@
 import { err, ok, type Result } from "@detour/result";
 import { queryOptions } from "@tanstack/react-query";
 import type { BackgroundErrorType } from "./background-errors.ts";
+import type { HistoryDay } from "./history.ts";
 import type {
   ExtensionMessage,
   ExtensionResponse,
@@ -96,6 +97,12 @@ export function makeRequest(
   return request({ type: "grant_access", ...input }, "grant_installed");
 }
 
+/** Asks the background worker to record a Gate hit on `domain` and returns its ID. */
+export async function requestGateHit(domain: string): Promise<Result<string, ExtensionApiError>> {
+  const reply = await request({ type: "record_gate_hit", domain }, "gate_hit_recorded");
+  return reply.ok ? ok(reply.value.gateHitId) : reply;
+}
+
 /** Sentences for failures that carry no message of their own. */
 const API_ERROR_SENTENCES: Record<
   Exclude<ExtensionApiError["type"], "background_error">,
@@ -117,3 +124,21 @@ export const popupStatusQueryOptions = queryOptions<ExtensionStatus, ExtensionAp
   queryKey: ["extension", "status"],
   queryFn: async () => unwrapForQuery(await fetchExtensionStatus()),
 });
+
+/** Reads the whole history, grouped into days, newest first. */
+async function fetchHistory(): Promise<Result<readonly HistoryDay[], ExtensionApiError>> {
+  const reply = await request({ type: "list_history" }, "history");
+  return reply.ok ? ok(reply.value.days) : reply;
+}
+
+/** The History page's view of the event log. Failures come back as `query.error`. */
+export const historyQueryOptions = queryOptions<readonly HistoryDay[], ExtensionApiError>({
+  queryKey: ["extension", "history"],
+  queryFn: async () => unwrapForQuery(await fetchHistory()),
+});
+
+/** Deletes the whole history except the Access windows open right now. */
+export async function clearHistoryMutationFn(): Promise<Result<undefined, ExtensionApiError>> {
+  const reply = await request({ type: "clear_history" }, "history_cleared");
+  return reply.ok ? ok(undefined) : reply;
+}

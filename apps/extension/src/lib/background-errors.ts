@@ -6,7 +6,7 @@ import type { DomainError } from "./guard-state.ts";
 import type { PermissionsError } from "./permissions.adapter.ts";
 import type { TabsScriptingError } from "./tabs-scripting.adapter.ts";
 
-/** A Request names a site that is not guarded. */
+/** A Request or Gate hit names a site that is not guarded. */
 export type SiteNotGuardedError = { readonly type: "site_not_guarded"; readonly domain: string };
 
 /** The window that ended on `domain` can't take the one-time Extra time (any more). */

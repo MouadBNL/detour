@@ -106,14 +106,14 @@ describe("projectDnrRules", () => {
     expect(projection.dynamicRules).toEqual([]);
   });
 
-  it("builds encoded fallback redirect urls and normalizes domains", () => {
+  it("marks Detour's own encoded redirect urls and normalizes domains", () => {
     expect(
       buildBlockedRedirectUrl(
         "moz-extension://uuid/blocked.html",
         "https://example.com/path?a=1&b=2",
       ),
     ).toBe(
-      "moz-extension://uuid/blocked.html?url=https%3A%2F%2Fexample.com%2Fpath%3Fa%3D1%26b%3D2",
+      "moz-extension://uuid/blocked.html?from=detour&url=https%3A%2F%2Fexample.com%2Fpath%3Fa%3D1%26b%3D2",
     );
     expect(normalizeDomain("  https://News.YCombinator.com/newest ")).toEqual({
       ok: true,

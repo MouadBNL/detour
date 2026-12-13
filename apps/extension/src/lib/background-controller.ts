@@ -7,6 +7,7 @@ import type { Clock } from "./clock.ts";
 import { createDatabaseConnection, readGuardRecords, type DetourDb } from "./db.adapter.ts";
 import { buildBlockedRedirectUrl } from "./dnr-projection.ts";
 import { getBlockedPageUrl } from "./dnr.adapter.ts";
+import { recordGateHit } from "./gate-hits.ts";
 import {
   addGuardedSite,
   grantDomainAccess,
@@ -15,8 +16,10 @@ import {
   takeExtraTime,
 } from "./guard-mutations.ts";
 import { extractWebHostname } from "./guard-state.ts";
+import { clearHistory } from "./clear-history.ts";
 import type { FollowUp } from "./follow-up.ts";
 import { readExtensionStatus } from "./extension-status.ts";
+import { buildHistory } from "./history.ts";
 import {
   parseExtensionMessage,
   type ExtensionMessage,
@@ -33,6 +36,7 @@ import {
 import { dropLegacyStorage, type LegacyStorageError } from "./legacy-storage.adapter.ts";
 import { getExtensionId, getExtensionOriginPrefix } from "./runtime.adapter.ts";
 import { redirectTab } from "./tabs-scripting.adapter.ts";
+import { recordFollowUp } from "./window-end.ts";
 
 type Sender = Browser.runtime.MessageSender;
 
@@ -73,7 +77,10 @@ type PrivilegedMessage = Exclude<
       | "reconcile_now"
       | "get_expiry_context"
       | "take_extra_time"
-      | "submit_follow_up";
+      | "submit_follow_up"
+      | "list_history"
+      | "clear_history"
+      | "record_gate_hit";
   }
 >;
 
@@ -136,18 +143,39 @@ async function addExtraTime(ctx: StepContext, sender: Sender): Promise<Extension
   }));
 }
 
-/** Sends the tab the end-of-window dialog was answered in to the Gate. */
-async function submitFollowUp(followUp: FollowUp, sender: Sender): Promise<ExtensionResponse> {
+/** Records the Follow-up on the window that ended on the sender tab's site, then gates the tab. */
+async function submitFollowUp(
+  ctx: StepContext,
+  followUp: FollowUp,
+  sender: Sender,
+): Promise<ExtensionResponse> {
   const senderHost = extractWebHostname(sender.tab?.url);
   if (senderHost === null || typeof sender.tab?.id !== "number" || !sender.tab.url) {
     return MISSING_TAB;
   }
+  const recorded = await recordFollowUp(ctx, senderHost, followUp);
+  if (!recorded.ok) return formatError(recorded.error);
   const redirected = await redirectTab(
     sender.tab.id,
     buildBlockedRedirectUrl(getBlockedPageUrl(), sender.tab.url),
   );
   if (!redirected.ok) return formatError(redirected.error);
-  return { ok: true, type: "follow_up_recorded", domain: senderHost, followUp };
+  return { ok: true, type: "follow_up_recorded", domain: recorded.value ?? senderHost, followUp };
+}
+
+/** The whole history at `clock`'s time, built from the event log, newest first. */
+async function listHistory(db: DetourDb, clock: Clock): Promise<ExtensionResponse> {
+  const records = await readGuardRecords(db);
+  if (!records.ok) return formatError(records.error);
+  return { ok: true, type: "history", days: buildHistory(records.value.events, clock.nowMs) };
+}
+
+async function gateHitReply(ctx: StepContext, domain: string): Promise<ExtensionResponse> {
+  return replyWith(await recordGateHit(ctx, domain), (gateHitId) => ({
+    ok: true,
+    type: "gate_hit_recorded",
+    gateHitId,
+  }));
 }
 
 /** Handles a message whose sender is authorized, once the database is open. */
@@ -160,7 +188,10 @@ function dispatchWithDatabase(
   const ctx: StepContext = { db, clock };
   if (message.type === "get_expiry_context") return resolveExpiryContext(db, sender, clock);
   if (message.type === "take_extra_time") return addExtraTime(ctx, sender);
-  if (message.type === "submit_follow_up") return submitFollowUp(message.followUp, sender);
+  if (message.type === "submit_follow_up") return submitFollowUp(ctx, message.followUp, sender);
+  if (message.type === "list_history") return listHistory(db, clock);
+  if (message.type === "clear_history") return clearHistory(ctx);
+  if (message.type === "record_gate_hit") return gateHitReply(ctx, message.domain);
   return dispatchMutation(ctx, message);
 }
 

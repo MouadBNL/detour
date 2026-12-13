@@ -4,6 +4,7 @@ import { MAX_REASON_LENGTH } from "./form-schemas.ts";
 import type { ExtensionFailure } from "./background-errors.ts";
 import type { GuardedSiteStatus } from "./guard-state.ts";
 import type { GuardState } from "./guard-view.ts";
+import type { HistoryDay } from "./history.ts";
 
 /** Longest Access window a Request may ask for. */
 const MAX_GRANT_MINUTES = 240;
@@ -27,6 +28,8 @@ export type RequestInput = {
   readonly domain: string;
   readonly durationMinutes: number;
   readonly reason: string;
+  /** The Gate hit the Request was made from, when the Gate recorded one. */
+  readonly gateHitId?: string;
 };
 
 export type ExtensionMessage =
@@ -35,10 +38,13 @@ export type ExtensionMessage =
   | { readonly type: "add_site"; readonly domain: string }
   | { readonly type: "remove_site"; readonly domain: string }
   | ({ readonly type: "grant_access" } & RequestInput)
+  | { readonly type: "record_gate_hit"; readonly domain: string }
   | { readonly type: "reconcile_now"; readonly expiredAction?: ExpiredTabAction }
   | { readonly type: "get_expiry_context" }
   | { readonly type: "take_extra_time" }
-  | { readonly type: "submit_follow_up"; readonly followUp: FollowUp };
+  | { readonly type: "submit_follow_up"; readonly followUp: FollowUp }
+  | { readonly type: "list_history" }
+  | { readonly type: "clear_history" };
 
 export type ExtensionResponse =
   | { readonly ok: true; readonly type: "status"; readonly status: ExtensionStatus }
@@ -67,10 +73,20 @@ export type ExtensionResponse =
       readonly domain: string;
       readonly followUp: FollowUp;
     }
+  | { readonly ok: true; readonly type: "gate_hit_recorded"; readonly gateHitId: string }
+  | { readonly ok: true; readonly type: "history"; readonly days: readonly HistoryDay[] }
+  | { readonly ok: true; readonly type: "history_cleared" }
   | ExtensionFailure;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+/** Longest Gate hit ID accepted from a page; the background issues UUIDs. */
+const MAX_GATE_HIT_ID_LENGTH = 64;
+
+function isGateHitId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_GATE_HIT_ID_LENGTH;
 }
 
 /** True when `minutes` is a finite Request length between 1 and `MAX_GRANT_MINUTES`. */
@@ -78,21 +94,25 @@ export function isValidGrantDuration(minutes: number): boolean {
   return Number.isFinite(minutes) && minutes >= 1 && minutes <= MAX_GRANT_MINUTES;
 }
 
-/** Validates a `grant_access` payload: a Request's minutes and its reason. */
+/** Validates a `grant_access` payload: a Request's minutes, its reason and an optional Gate hit ID. */
 function parseGrantAccess(raw: Record<string, unknown>): ExtensionMessage | null {
   const domain = raw["domain"];
   const durationMinutes = raw["durationMinutes"];
   const reason = raw["reason"];
+  const gateHitId = raw["gateHitId"];
   if (
     typeof domain !== "string" ||
     typeof durationMinutes !== "number" ||
     typeof reason !== "string" ||
     !isValidGrantDuration(durationMinutes) ||
-    reason.trim().length > MAX_REASON_LENGTH
+    reason.trim().length > MAX_REASON_LENGTH ||
+    (gateHitId !== undefined && !isGateHitId(gateHitId))
   ) {
     return null;
   }
-  return { type: "grant_access", domain, durationMinutes, reason };
+  return gateHitId === undefined
+    ? { type: "grant_access", domain, durationMinutes, reason }
+    : { type: "grant_access", domain, durationMinutes, reason, gateHitId };
 }
 
 /** Validates an untrusted runtime message payload into a typed `ExtensionMessage`. */
@@ -113,6 +133,10 @@ export function parseExtensionMessage(raw: unknown): ExtensionMessage | null {
         : null;
     case "grant_access":
       return parseGrantAccess(raw);
+    case "record_gate_hit":
+      return typeof raw["domain"] === "string"
+        ? { type: "record_gate_hit", domain: raw["domain"] }
+        : null;
     case "reconcile_now": {
       const action = raw["expiredAction"];
       return action === "overlay" || action === "redirect"
@@ -127,6 +151,10 @@ export function parseExtensionMessage(raw: unknown): ExtensionMessage | null {
       const followUp = raw["followUp"];
       return isFollowUp(followUp) ? { type: "submit_follow_up", followUp } : null;
     }
+    case "list_history":
+      return { type: "list_history" };
+    case "clear_history":
+      return { type: "clear_history" };
     default:
       return null;
   }
