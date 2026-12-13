@@ -6,7 +6,7 @@ import {
   extensionSender,
   storedEvents,
 } from "../testing/background-harness.ts";
-import { abortEventWrite, freshIdbFactory } from "../testing/fake-indexeddb.ts";
+import { abortEventWrite, freshIdbFactory } from "../testing/fake-indexeddb.adapter.ts";
 import { mockState, resetBrowserMocks } from "../testing/browser-mocks.ts";
 
 vi.mock("./dnr.adapter.ts", () => import("../testing/browser-mocks.ts").then((m) => m.dnrMock));
@@ -39,6 +39,22 @@ async function backgroundWithWindow(factory = freshIdbFactory()) {
     extensionSender(),
     at(START),
   );
+  assert(granted.ok && granted.type === "grant_installed");
+  return background;
+}
+
+/** Open example.com first, then news.org a minute later. Both expire at the same time. */
+async function backgroundWithTwoWindows() {
+  const background = await backgroundWithWindow();
+  const now = at(START + MINUTE);
+  const send = (message: unknown) => background.handleMessage(message, extensionSender(), now);
+  assert((await send({ type: "add_site", domain: "news.org" })).ok);
+  const granted = await send({
+    type: "grant_access",
+    domain: "news.org",
+    durationMinutes: 1,
+    reason: "news",
+  });
   assert(granted.ok && granted.type === "grant_installed");
   return background;
 }
@@ -287,11 +303,7 @@ describe("Exit hits", () => {
   });
 
   it("keeps status consistent with storage when all sites fail in reverse order", async () => {
-    const background = await backgroundWithWindow();
-    const send = (message: unknown) =>
-      background.handleMessage(message, extensionSender(), at(START + MINUTE));
-    await send({ type: "add_site", domain: "news.org" });
-    await send({ type: "grant_access", domain: "news.org", durationMinutes: 1, reason: "news" });
+    const background = await backgroundWithTwoWindows();
     mockState.openTabs = [
       { id: 99, url: "https://news.org/" },
       { id: 42, url: TAB_URL },
@@ -308,11 +320,7 @@ describe("Exit hits", () => {
   });
 
   it("keeps the whole site pending for one unreachable tab and completes other sites", async () => {
-    const background = await backgroundWithWindow();
-    const send = (message: unknown) =>
-      background.handleMessage(message, extensionSender(), at(START));
-    await send({ type: "add_site", domain: "news.org" });
-    await send({ type: "grant_access", domain: "news.org", durationMinutes: 2, reason: "news" });
+    const background = await backgroundWithTwoWindows();
     mockState.openTabs = [
       { id: 42, url: TAB_URL },
       { id: 43, url: "https://example.com/other" },

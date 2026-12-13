@@ -4,7 +4,7 @@ import { fakeBrowser } from "wxt/testing/fake-browser";
 import { createBackgroundController } from "../lib/background-controller.ts";
 import type { Clock } from "../lib/clock.ts";
 import { createDatabaseConnection, readGuardRecords } from "../lib/db.adapter.ts";
-import { freshIdbFactory } from "./fake-indexeddb.ts";
+import { freshIdbFactory } from "./fake-indexeddb.adapter.ts";
 
 /** The background's clock at `nowMs`, in a fixed IANA time zone unless one is given. */
 export function at(nowMs: number, timeZone = "Europe/Paris"): Clock {

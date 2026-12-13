@@ -7,8 +7,9 @@
   [extension event log](0005-extension-storage-layout.md).
 
 Detour records the end of an **Access window** and queues the site's tab sweep in one IndexedDB
-transaction before acting on tabs. Once every matching tab has been gated, a second transaction
-removes the site from the pending sweeps and records one **Exit hit** if the sweep gated any tabs.
+transaction before acting on tabs. Once the sweep completes, a second transaction removes the
+site from the pending sweeps. It also records one **Exit hit** if Detour gated at least one tab
+and the associated **Access window** remains in history.
 
 A browser redirect cannot participate in an IndexedDB transaction. If the redirect succeeds but
 the second transaction fails, the site remains pending. A retry may find the tab already at the

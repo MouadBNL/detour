@@ -77,7 +77,7 @@ export function putRawEvent(
   });
 }
 
-/** Abort the entire transaction after IndexedDB accepts the specified event. */
+/** Abort the next matching transaction so the database adapter receives a real AbortError. */
 export function abortEventWrite(type: DetourEvent["type"]): void {
   const spy = vi.spyOn(IDBObjectStore.prototype, "add");
   onTestFinished(() => {

@@ -23,7 +23,7 @@ import {
   freshIdbFactory,
   idbFactoryThatFailsToOpen,
   putRawEvent,
-} from "../testing/fake-indexeddb.ts";
+} from "../testing/fake-indexeddb.adapter.ts";
 import { DETOUR_DB_NAME } from "./db.adapter.ts";
 
 vi.mock("./dnr.adapter.ts", () => import("../testing/browser-mocks.ts").then((m) => m.dnrMock));
