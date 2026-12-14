@@ -1,8 +1,10 @@
+import { assert } from "vite-plus/test";
 import type { Browser } from "wxt/browser";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { createBackgroundController } from "../lib/background-controller.ts";
 import type { Clock } from "../lib/clock.ts";
-import { freshIdbFactory } from "./fake-indexeddb.ts";
+import { createDatabaseConnection, readGuardRecords } from "../lib/db.adapter.ts";
+import { freshIdbFactory } from "./fake-indexeddb.adapter.ts";
 
 /** The background's clock at `nowMs`, in a fixed IANA time zone unless one is given. */
 export function at(nowMs: number, timeZone = "Europe/Paris"): Clock {
@@ -38,4 +40,14 @@ export function contentSender(tabId: number, url: string): Browser.runtime.Messa
     lastAccessed: 0,
   };
   return { id: fakeBrowser.runtime.id, url, tab };
+}
+
+/** Read the committed log, including individual window ends that history folds into one row. */
+export async function storedEvents(factory: IDBFactory) {
+  const opened = await createDatabaseConnection(factory).open();
+  assert(opened.ok);
+  const records = await readGuardRecords(opened.value);
+  opened.value.close();
+  assert(records.ok);
+  return records.value.events;
 }

@@ -1,4 +1,5 @@
 import { ok, type Result } from "@detour/result";
+import { collectAccessWindows } from "./access-windows.ts";
 import { getReconcileAlarmWhenMs, type AlarmError } from "./alarms.adapter.ts";
 import type { Clock } from "./clock.ts";
 import { readGuardRecords, type DbError, type DetourDb } from "./db.adapter.ts";
@@ -44,6 +45,8 @@ export async function readExtensionStatus(
   }
   const records = await readGuardRecords(db);
   if (!records.ok) return records;
-  const status = await readBrowserStatus(deriveGuardState(records.value, clock.nowMs));
+  const { settings, events } = records.value;
+  const state = deriveGuardState(settings, collectAccessWindows(events), clock.nowMs);
+  const status = await readBrowserStatus(state);
   return status.ok ? ok({ ...status.value, database: "available" }) : status;
 }

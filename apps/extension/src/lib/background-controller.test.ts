@@ -1,19 +1,29 @@
+import { err } from "@detour/result";
 import { assert, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { fakeBrowser } from "wxt/testing/fake-browser";
-import { syncDynamicRules } from "./dnr.adapter.ts";
+import { syncDynamicRules, syncSessionRules } from "./dnr.adapter.ts";
+import { queryOpenTabs } from "./tabs-scripting.adapter.ts";
 import { removeDomainPermission } from "./permissions.adapter.ts";
 import {
   at,
   contentSender,
   createTestBackground,
   extensionSender,
+  storedEvents,
 } from "../testing/background-harness.ts";
-import { mockState, resetBrowserMocks } from "../testing/browser-mocks.ts";
 import {
+  alarmsMock,
+  dnrMock,
+  permissionsMock,
+  mockState,
+  resetBrowserMocks,
+} from "../testing/browser-mocks.ts";
+import {
+  abortEventWrite,
   freshIdbFactory,
   idbFactoryThatFailsToOpen,
   putRawEvent,
-} from "../testing/fake-indexeddb.ts";
+} from "../testing/fake-indexeddb.adapter.ts";
 import { DETOUR_DB_NAME } from "./db.adapter.ts";
 
 vi.mock("./dnr.adapter.ts", () => import("../testing/browser-mocks.ts").then((m) => m.dnrMock));
@@ -193,17 +203,28 @@ describe("access and expiry", () => {
     });
   });
 
-  it("get_status is read-only: no DNR writes or tab sweeps", async () => {
-    const background = createTestBackground();
+  it("get_status leaves a past-due window, its rules, alarm and tabs untouched", async () => {
+    const factory = freshIdbFactory();
+    const background = createTestBackground(factory);
     await seedAccessWindow(background, 20_000);
+    const before = await storedEvents(factory);
     vi.clearAllMocks();
-    const status = await statusAt(background, 30_000);
-    expect(status.state.accessWindows).toHaveLength(1);
+    const transactions = vi.spyOn(IDBDatabase.prototype, "transaction");
+    const status = await statusAt(background, 150_000);
+    expect(transactions.mock.calls.map(([, mode]) => mode)).not.toContain("readwrite");
+    transactions.mockRestore();
+    expect(status.state.accessWindows).toEqual([]);
+    expect(status.state.pendingTabSweeps).toEqual([]);
     expect(status.sessionRuleCount).toBe(1);
     expect(status.dynamicRuleCount).toBe(1);
     expect(status.nextAlarmAtMs).toBe(140_000);
+    expect(await storedEvents(factory)).toEqual(before);
+    expect(syncDynamicRules).not.toHaveBeenCalled();
+    expect(syncSessionRules).not.toHaveBeenCalled();
+    expect(alarmsMock.syncReconcileAlarm).not.toHaveBeenCalled();
+    expect(queryOpenTabs).not.toHaveBeenCalled();
     expect(mockState.injectedTabIds).toEqual([]);
-    expect(vi.mocked(syncDynamicRules)).not.toHaveBeenCalled();
+    expect(mockState.redirectedTabs).toEqual([]);
   });
 
   it("scopes a subdomain Request to the guarded site and rejects unguarded or invalid input", async () => {
@@ -320,24 +341,115 @@ describe("serialized operations and retries", () => {
     expect(mockState.sessionRules).toHaveLength(1);
   });
 
-  it("schedules a retry when a DNR sync fails and rebuilds from committed state", async () => {
+  it("rolls back a mutation, the window end and its pending sweep when the initial commit fails", async () => {
+    const factory = freshIdbFactory();
+    const background = createTestBackground(factory);
+    await seedAccessWindow(background, 20_000);
+    const before = await storedEvents(factory);
+    vi.clearAllMocks();
+    abortEventWrite("access_window_ended");
+    const added = await background.handleMessage(
+      { type: "add_site", domain: "news.org" },
+      popup(),
+      at(200_000),
+    );
+    expect(added).toEqual({
+      ok: false,
+      errorType: "storage_failed",
+      message: "Extension database commit failed.",
+    });
+    expect((await statusAt(background, 200_000)).state).toMatchObject({
+      sites: [{ domain: "example.com" }],
+      pendingTabSweeps: [],
+    });
+    expect(await storedEvents(factory)).toEqual(before);
+    expect(mockState.alarmWhenMs).toBe(230_000);
+
+    abortEventWrite("access_window_ended");
+    const failed = await background.reconcile(at(230_000));
+    expect(failed).toMatchObject({
+      ok: false,
+      error: {
+        stage: "initial_commit",
+        initialCommitted: false,
+        type: "storage_failed",
+        operation: "commit",
+        cause: { name: "AbortError" },
+      },
+    });
+    expect(syncDynamicRules).not.toHaveBeenCalled();
+    expect(syncSessionRules).not.toHaveBeenCalled();
+    expect(queryOpenTabs).not.toHaveBeenCalled();
+    expect(mockState.alarmWhenMs).toBe(260_000);
+  });
+
+  it("reports the dynamic rule failure even when the retry alarm fails", async () => {
     const background = createTestBackground();
     await seedAccessWindow(background, 20_000);
+    const failure = {
+      type: "dnr_failed",
+      operation: "updateDynamicRules",
+      cause: "quota",
+    } as const;
+    dnrMock.syncDynamicRules.mockResolvedValueOnce(err(failure));
+    alarmsMock.syncReconcileAlarm.mockResolvedValueOnce(
+      err({ type: "alarm_failed", operation: "create", cause: "unavailable" }),
+    );
+
+    expect(await background.reconcile(at(200_000))).toEqual({
+      ok: false,
+      error: { ...failure, stage: "dynamic_rules", initialCommitted: true },
+    });
+    expect(alarmsMock.syncReconcileAlarm).toHaveBeenCalledWith(230_000);
+    expect(mockState.sessionRules).toHaveLength(1);
+    expect(mockState.injectedTabIds).toEqual([]);
+  });
+
+  it("recovers a committed window end after session rule failure across a restart", async () => {
+    const factory = freshIdbFactory();
+    const background = createTestBackground(factory);
+    await seedAccessWindow(background, 20_000);
     mockState.failSessionSync = true;
+    mockState.dynamicRules = [];
     const failed = await background.reconcile(at(200_000));
-    expect(failed).toMatchObject({ ok: false, error: { type: "dnr_failed" } });
+    expect(failed).toEqual({
+      ok: false,
+      error: {
+        type: "dnr_failed",
+        operation: "updateSessionRules",
+        cause: "quota",
+        stage: "session_rules",
+        initialCommitted: true,
+      },
+    });
+    expect(mockState.dynamicRules).toHaveLength(1);
     expect(mockState.sessionRules).toHaveLength(1);
     expect(mockState.alarmWhenMs).toBe(230_000);
     expect(mockState.injectedTabIds).toEqual([]);
+    const restarted = createTestBackground(factory);
+    expect((await statusAt(restarted, 210_000)).state.pendingTabSweeps).toEqual(["example.com"]);
+    const ends = (await storedEvents(factory)).filter(
+      (event) => event.type === "access_window_ended",
+    );
+    expect(ends).toMatchObject([{ endedAtMs: 140_000, cause: "scheduled" }]);
 
     mockState.failSessionSync = false;
-    const retried = await background.reconcile(at(230_000));
+    const retried = await restarted.reconcile(at(230_000));
     assert(retried.ok);
+    expect(retried.value.expiredDomains).toEqual([]);
+    expect(retried.value.status.state.pendingTabSweeps).toEqual([]);
     expect(mockState.sessionRules).toHaveLength(0);
-    expect(mockState.injectedTabIds).toEqual([42]);
     expect(mockState.alarmWhenMs).toBeNull();
-    const reply = await expiryContext(background, "https://example.com/", 230_000);
+    const reply = await expiryContext(restarted, "https://example.com/", 230_000);
     expect(reply).toMatchObject({ context: { endedAtMs: 140_000, extraTimeAvailable: true } });
+
+    assert((await restarted.reconcile(at(250_000))).ok);
+    expect(mockState.injectedTabIds).toEqual([42]);
+    const events = await storedEvents(factory);
+    expect(events.filter((event) => event.type === "access_window_ended")).toEqual(ends);
+    expect(events.filter((event) => event.type === "exit_hit")).toMatchObject([
+      { requestId: ends[0]?.requestId, via: "dialog", atMs: 230_000 },
+    ]);
   });
 
   it("schedules a retry when the database holds a row it can't read", async () => {
@@ -349,8 +461,38 @@ describe("serialized operations and retries", () => {
 
     const failed = await background.reconcile(at(200_000));
 
-    expect(failed).toMatchObject({ ok: false, error: { type: "invalid_row", key: "broken" } });
+    expect(failed).toMatchObject({
+      ok: false,
+      error: { type: "invalid_row", key: "broken", stage: "read", initialCommitted: false },
+    });
     expect(mockState.alarmWhenMs).toBe(230_000);
+  });
+
+  it("reports a final alarm failure without replacing it with a retry", async () => {
+    const background = createTestBackground();
+    await seedAccessWindow(background, 20_000);
+    alarmsMock.syncReconcileAlarm.mockResolvedValueOnce(
+      err({ type: "alarm_failed", operation: "clear", cause: "unavailable" }),
+    );
+    expect(await background.reconcile(at(200_000))).toMatchObject({
+      ok: false,
+      error: { type: "alarm_failed", stage: "alarm", initialCommitted: true },
+    });
+    expect(mockState.alarmWhenMs).toBe(140_000);
+    expect((await statusAt(background, 200_000)).state.pendingTabSweeps).toEqual([]);
+  });
+
+  it("leaves the window alarm intact when the permission audit fails", async () => {
+    const background = createTestBackground();
+    await seedAccessWindow(background, 20_000);
+    permissionsMock.auditSitePermissions.mockResolvedValueOnce(
+      err({ type: "permissions_failed", operation: "contains", cause: "unavailable" }),
+    );
+    expect(await background.reconcile(at(30_000))).toMatchObject({
+      ok: false,
+      error: { type: "permissions_failed", stage: "permissions", initialCommitted: true },
+    });
+    expect(mockState.alarmWhenMs).toBe(140_000);
   });
 
   it("keeps a pending sweep when tabs.query fails and retries it", async () => {
@@ -358,7 +500,16 @@ describe("serialized operations and retries", () => {
     await seedAccessWindow(background, 20_000);
     mockState.failQuery = true;
     const failed = await background.reconcile(at(200_000));
-    expect(failed).toMatchObject({ ok: false, error: { type: "tabs_scripting_failed" } });
+    expect(failed).toEqual({
+      ok: false,
+      error: {
+        type: "tabs_scripting_failed",
+        operation: "tabs.query",
+        cause: "blocked",
+        stage: "tab_query",
+        initialCommitted: true,
+      },
+    });
     expect((await statusAt(background, 200_000)).state.pendingTabSweeps).toEqual(["example.com"]);
     expect(mockState.alarmWhenMs).toBe(230_000);
 
@@ -478,6 +629,18 @@ describe("database unavailable", () => {
     expect(status.state.sites).toEqual([]);
     expect(status.dynamicRuleCount).toBe(0);
   });
+
+  it("reports no initial commit if clearing the alarm without a database fails", async () => {
+    const background = createTestBackground(await idbFactoryThatFailsToOpen(DETOUR_DB_NAME));
+    alarmsMock.syncReconcileAlarm.mockResolvedValueOnce(
+      err({ type: "alarm_failed", operation: "clear", cause: "unavailable" }),
+    );
+    expect(await background.reconcile(at(30_000))).toMatchObject({
+      ok: false,
+      error: { type: "alarm_failed", stage: "alarm", initialCommitted: false },
+    });
+  });
+
   it("removes rules and the alarm left from before when the database can't open", async () => {
     const guarding = createTestBackground();
     await seedAccessWindow(guarding, 20_000, 30);

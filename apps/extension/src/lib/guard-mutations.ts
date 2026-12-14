@@ -34,7 +34,7 @@ import {
 /** The one-time Extra time ("wrap-up" in the UI). */
 const EXTRA_TIME_MINUTES = 2;
 
-/** Why a Request opened no Access window. */
+/** A rejected Request or a reconciliation failure, possibly after the window was saved. */
 type RequestError =
   | ReconcileError
   | DomainError
